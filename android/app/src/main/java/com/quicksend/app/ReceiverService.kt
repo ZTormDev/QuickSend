@@ -13,8 +13,6 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -32,7 +30,7 @@ class ReceiverService : LifecycleService() {
     override fun onCreate() {
         super.onCreate()
         ServiceCompat.startForeground(
-            this, Notifications.SERVICE_ID, Notifications.service(this, "Ready to receive"),
+            this, Notifications.SERVICE_ID, Notifications.service(this),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
         )
         nsd = NsdAdvertiser(this)
@@ -42,15 +40,9 @@ class ReceiverService : LifecycleService() {
 
         lifecycleScope.launch {
             engine.state
-                .map { s -> s.files.firstOrNull { it.status == TransferStatus.Receiving } }
+                .map { s -> s.files.any { it.status == TransferStatus.Receiving } }
                 .distinctUntilChanged()
-                .conflate()
-                .collect { active ->
-                    onActivity(active)
-                    // Android drops notification updates posted faster than ~5/s, which could
-                    // lose the final "Ready" update. Pace updates; conflate keeps only the latest.
-                    delay(400)
-                }
+                .collect { receiving -> if (receiving) acquireLocks() else releaseLocks() }
         }
     }
 
@@ -70,18 +62,6 @@ class ReceiverService : LifecycleService() {
         }
         cm.registerNetworkCallback(request, cb)
         networkCallback = cb
-    }
-
-    private fun onActivity(active: ReceivedFile?) {
-        val nm = getSystemService(android.app.NotificationManager::class.java)
-        if (active != null) {
-            acquireLocks()
-            val pct = if (active.size > 0) (active.received * 100 / active.size).toInt() else 0
-            nm.notify(Notifications.SERVICE_ID, Notifications.service(this, "Receiving ${active.name}", pct))
-        } else {
-            releaseLocks()
-            nm.notify(Notifications.SERVICE_ID, Notifications.service(this, "Ready to receive"))
-        }
     }
 
     @Suppress("DEPRECATION")

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.BatteryAlert
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
@@ -111,6 +112,7 @@ fun HomeScreen(state: EngineState, onPair: () -> Unit) {
                 StatusHero(state)
             }
             item { BatteryCard() }
+            item { HideServiceNotificationCard() }
 
             if (state.pcs.isEmpty()) {
                 item { EmptyPairing(onPair) }
@@ -367,6 +369,45 @@ private fun BatteryCard() {
                     "Tap so Android doesn't stop QuickSend while your screen is off.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f),
+                )
+            }
+        }
+    }
+}
+
+/** Android forces a notification for the background service; the user can switch its channel off. */
+@Composable
+private fun HideServiceNotificationCard() {
+    val context = LocalContext.current
+    val nm = context.getSystemService(android.app.NotificationManager::class.java)
+    fun hidden() = !nm.areNotificationsEnabled() ||
+        nm.getNotificationChannel(com.quicksend.app.Notifications.CHANNEL_SERVICE)?.importance == android.app.NotificationManager.IMPORTANCE_NONE
+    var isHidden by remember { mutableStateOf(hidden()) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { isHidden = hidden() }
+    }
+    if (isHidden) return
+
+    Surface(
+        onClick = {
+            val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, com.quicksend.app.Notifications.CHANNEL_SERVICE)
+            runCatching { context.startActivity(intent) }
+        },
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+    ) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.NotificationsOff, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text("Hide the \"Ready to receive\" notification", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                Text(
+                    "Tap and turn off \"Background receiver\". QuickSend keeps working; you'll still get \"file received\" alerts.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
                 )
             }
         }

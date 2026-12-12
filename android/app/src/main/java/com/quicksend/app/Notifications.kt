@@ -13,7 +13,11 @@ import androidx.core.app.NotificationManagerCompat
 import com.quicksend.app.ui.MainActivity
 
 object Notifications {
-    const val CHANNEL_SERVICE = "service"
+    // Android requires a notification for a foreground service and won't let an app create
+    // its channel blocked. The user can switch the channel off (the home screen links there);
+    // on Android 13+ the service keeps running with nothing shown.
+    const val CHANNEL_SERVICE = "service_hidden"
+    private const val OLD_CHANNEL_SERVICE = "service"
     const val CHANNEL_RECEIVED = "received"
     const val SERVICE_ID = 1
     private const val GROUP = "com.quicksend.RECEIVED"
@@ -21,9 +25,10 @@ object Notifications {
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
+        nm.deleteNotificationChannel(OLD_CHANNEL_SERVICE)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_SERVICE, "Background receiver", NotificationManager.IMPORTANCE_MIN).apply {
-                description = "Keeps QuickSend ready to receive. You can hide this channel."
+                description = "Turn this off to hide the notification. QuickSend keeps working."
                 setShowBadge(false)
             }
         )
@@ -39,17 +44,15 @@ object Notifications {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    fun service(context: Context, text: String, progress: Int? = null): Notification =
+    fun service(context: Context): Notification =
         NotificationCompat.Builder(context, CHANNEL_SERVICE)
             .setSmallIcon(R.drawable.ic_stat_quicksend)
             .setContentTitle("QuickSend")
-            .setContentText(text)
+            .setContentText("Ready to receive")
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(openApp(context))
-            .apply { if (progress != null) setProgress(100, progress, false) }
             .build()
 
     fun received(context: Context, file: ReceivedFile) {
