@@ -1,0 +1,22 @@
+[package]
+name = "quicksend-ffi"
+description = "Kotlin bindings (UniFFI) for the QuickSend receiver"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "quicksend_ffi"
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+
+[dependencies]
+anyhow.workspace = true
+quicksend-core.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+uniffi = { version = "0.29", features = ["cli"] }

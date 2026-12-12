@@ -1,0 +1,12 @@
+[package]
+name = "quicksend-fake-phone"
+description = "Desktop stand-in for the Android receiver, for testing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+quicksend-core = { workspace = true, features = ["mdns"] }
+tokio.workspace = true

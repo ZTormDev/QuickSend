@@ -1,0 +1,27 @@
+[package]
+name = "quicksend-desktop"
+description = "QuickSend tray app for Windows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "QuickSend"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow.workspace = true
+log.workspace = true
+quicksend-core = { workspace = true, features = ["mdns"] }
+quicksend-shell.workspace = true
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+tokio.workspace = true
