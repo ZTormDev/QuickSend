@@ -21,6 +21,9 @@ pub mod context_menu {
     //! Classic static verbs under `HKCU\Software\Classes\{*,Directory}\shell`. Per-user, no admin.
     //! On Windows 11 they show under "Show more options"; the modern menu entry comes from the
     //! sparse package (`win11-menu/`), which reads the `Enabled` flag written here.
+    //! Recent Windows 11 builds also show classic verbs in the modern menu, so when the package
+    //! is registered (`ModernMenu` = 1, set by `win11-menu.ps1`) the classic verbs are left out
+    //! to avoid a duplicate entry.
 
     use anyhow::Result;
     use std::path::Path;
@@ -32,6 +35,12 @@ pub mod context_menu {
     pub const SETTINGS_KEY: &str = r"Software\QuickSend";
 
     pub fn install(helper_exe: &Path, icon: &Path) -> Result<()> {
+        if modern_menu() {
+            remove_classic()?;
+            set_enabled(true)?;
+            notify_shell();
+            return Ok(());
+        }
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         for path in KEYS {
             let (key, _) = hkcu.create_subkey(path)?;
@@ -48,6 +57,13 @@ pub mod context_menu {
     }
 
     pub fn uninstall() -> Result<()> {
+        remove_classic()?;
+        set_enabled(false)?;
+        notify_shell();
+        Ok(())
+    }
+
+    fn remove_classic() -> Result<()> {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         for path in KEYS {
             match hkcu.delete_subkey_all(path) {
@@ -56,9 +72,16 @@ pub mod context_menu {
                 Err(e) => return Err(e.into()),
             }
         }
-        set_enabled(false)?;
-        notify_shell();
         Ok(())
+    }
+
+    fn flag(name: &str) -> Option<u32> {
+        RegKey::predef(HKEY_CURRENT_USER).open_subkey(SETTINGS_KEY).ok()?.get_value(name).ok()
+    }
+
+    /// The Windows 11 sparse package is registered.
+    fn modern_menu() -> bool {
+        flag("ModernMenu") == Some(1)
     }
 
     fn set_enabled(on: bool) -> Result<()> {
@@ -69,6 +92,9 @@ pub mod context_menu {
 
     /// Installed and pointing at `helper_exe`.
     pub fn is_installed_for(helper_exe: &Path) -> bool {
+        if modern_menu() {
+            return flag("Enabled") != Some(0);
+        }
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         KEYS.iter().all(|path| {
             hkcu.open_subkey(format!(r"{path}\command"))
@@ -79,6 +105,9 @@ pub mod context_menu {
     }
 
     pub fn is_installed() -> bool {
+        if modern_menu() {
+            return flag("Enabled") != Some(0);
+        }
         RegKey::predef(HKEY_CURRENT_USER).open_subkey(KEYS[0]).is_ok()
     }
 

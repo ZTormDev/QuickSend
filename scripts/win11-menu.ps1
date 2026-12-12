@@ -66,10 +66,18 @@ switch ($Action) {
         }
         Get-AppxPackage $packageName | Remove-AppxPackage
         Add-AppxPackage -Path $Msix -ExternalLocation $Dir
+        # Newer Windows 11 builds also show classic verbs in the modern menu: drop ours so
+        # "Send to Phone" appears once. quicksend-shell/QuickSend read ModernMenu and skip them.
+        if (-not (Test-Path HKCU:\Software\QuickSend)) { New-Item HKCU:\Software\QuickSend | Out-Null }
+        Set-ItemProperty HKCU:\Software\QuickSend ModernMenu 1 -Type DWord
+        foreach ($k in 'HKCU:\Software\Classes\*\shell\QuickSend', 'HKCU:\Software\Classes\Directory\shell\QuickSend') {
+            Remove-Item -LiteralPath $k -Recurse -Force -ErrorAction SilentlyContinue
+        }
         Write-Host "Registered $packageName -> $Dir"
     }
     "uninstall" {
         Get-AppxPackage $packageName | Remove-AppxPackage
+        if (Test-Path HKCU:\Software\QuickSend) { Set-ItemProperty HKCU:\Software\QuickSend ModernMenu 0 -Type DWord }
         Write-Host "Removed $packageName"
     }
 }
