@@ -6,6 +6,8 @@
 //! - The **PC** runs a [`sender::Sender`]: a QUIC client that pushes files to the paired
 //!   phone. The PC never listens on the network.
 
+#[cfg(feature = "folder")]
+pub mod folder;
 pub mod identity;
 pub mod pairing;
 pub mod peers;

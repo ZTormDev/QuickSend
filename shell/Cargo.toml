@@ -15,7 +15,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
-quicksend-core = { workspace = true, features = ["mdns"] }
+quicksend-core = { workspace = true, features = ["mdns", "folder"] }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

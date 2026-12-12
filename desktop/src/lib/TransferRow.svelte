@@ -24,6 +24,8 @@
         </span>
       {:else if t.status === "sending"}
         <span class="shrink-0 text-[11px] font-semibold tabular-nums accent-text">{pct.toFixed(0)}%</span>
+      {:else if t.status === "preparing"}
+        <span class="shrink-0 text-[11px] font-semibold tabular-nums muted">Zipping {pct.toFixed(0)}%</span>
       {:else if t.status === "queued"}
         <span class="shrink-0 text-[11px] muted">Waiting…</span>
       {/if}
@@ -35,6 +37,8 @@
       <p class="text-[11.5px] tabular-nums muted">
         {#if t.status === "sending"}
           {bytes(t.sent)} of {bytes(t.size)} · {speed(t.speed)} {eta(t) ? `· ${eta(t)}` : ""}
+        {:else if t.status === "preparing"}
+          Compressing folder · {bytes(t.sent)} of {bytes(t.size)}
         {:else if t.status === "done"}
           {bytes(t.size)}{t.speed ? ` · avg ${speed(t.speed)}` : ""}
         {:else}
@@ -43,7 +47,7 @@
       </p>
     {/if}
 
-    {#if t.status === "sending" || t.status === "queued"}
+    {#if t.status === "sending" || t.status === "queued" || t.status === "preparing"}
       <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--track)]">
         <div class="relative h-full rounded-full accent-gradient transition-[width] duration-200" style="width: {pct}%">
           <div class="absolute inset-0 shimmer"></div>

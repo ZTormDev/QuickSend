@@ -15,7 +15,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 anyhow.workspace = true
 log.workspace = true
-quicksend-core = { workspace = true, features = ["mdns"] }
+quicksend-core = { workspace = true, features = ["mdns", "folder"] }
 quicksend-shell.workspace = true
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 serde.workspace = true

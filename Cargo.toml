@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core", "ffi", "shell", "desktop/src-tauri", "tools/fake-phone"]
+members = ["core", "ffi", "shell", "desktop/src-tauri", "tools/fake-phone", "win11-menu"]
 
 [workspace.package]
 version = "0.1.0"
@@ -27,6 +27,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 socket2 = "0.5"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "net", "signal"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 url = "2"
 
 [profile.release]

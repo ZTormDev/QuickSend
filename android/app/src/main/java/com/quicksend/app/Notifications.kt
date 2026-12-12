@@ -21,6 +21,7 @@ object Notifications {
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
+        nm.deleteNotificationChannel("service_hidden") // leftover from a test build
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_SERVICE, "Background receiver", NotificationManager.IMPORTANCE_MIN).apply {
                 description = "Keeps QuickSend ready to receive. You can hide this channel."

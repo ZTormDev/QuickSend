@@ -24,6 +24,8 @@ const PAIRING_TIMEOUT: Duration = Duration::from_secs(180);
 #[serde(rename_all = "lowercase")]
 pub enum TransferStatus {
     Queued,
+    /// Zipping a folder before sending it.
+    Preparing,
     Sending,
     Done,
     Failed,
@@ -189,10 +191,16 @@ impl AppState {
     pub fn send_files(self: &Arc<Self>, paths: Vec<String>) {
         for path in paths {
             let path = PathBuf::from(path);
-            let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            let is_dir = path.is_dir();
+            let size = if is_dir { 0 } else { std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) };
+            let name = if is_dir {
+                quicksend_core::folder::zip_name(&path)
+            } else {
+                path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+            };
             let transfer = Transfer {
                 id: self.next_id.fetch_add(1, Ordering::Relaxed),
-                name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                name,
                 path: path.display().to_string(),
                 size,
                 sent: 0,
@@ -211,9 +219,8 @@ impl AppState {
     async fn run_transfer(self: Arc<Self>, id: u64, path: PathBuf) {
         let _permit = self.limiter.clone().acquire_owned().await;
         let result = async {
-            if path.is_dir() {
-                return Err(anyhow!("Folders are not supported yet"));
-            }
+            // Folders go as "<name> (folder).zip"; the temp zip is deleted when `_zip` drops.
+            let (path, _zip) = if path.is_dir() { self.zip_folder(id, path).await? } else { (path, None) };
             let conn = self.connect().await?;
             self.update(id, |t| {
                 t.status = TransferStatus::Sending;
@@ -247,6 +254,35 @@ impl AppState {
                 }
             }
         });
+    }
+
+    async fn zip_folder(
+        self: &Arc<Self>,
+        id: u64,
+        dir: PathBuf,
+    ) -> Result<(PathBuf, Option<quicksend_core::folder::FolderZip>)> {
+        use quicksend_core::folder;
+        self.update(id, |t| t.status = TransferStatus::Preparing);
+        let state = self.clone();
+        let zip = tokio::task::spawn_blocking(move || {
+            let total = folder::folder_size(&dir);
+            state.update(id, |t| t.size = total);
+            let mut last = 0u64;
+            folder::zip_folder(&dir, |done| {
+                // Throttle UI events to every ~8 MB.
+                if done - last >= 8 << 20 || done == total {
+                    last = done;
+                    state.update(id, |t| t.sent = done);
+                }
+            })
+        })
+        .await??;
+        let size = std::fs::metadata(&zip.path)?.len();
+        self.update(id, |t| {
+            t.size = size;
+            t.sent = 0;
+        });
+        Ok((zip.path.clone(), Some(zip)))
     }
 
     fn push_transfer(&self, transfer: Transfer) {

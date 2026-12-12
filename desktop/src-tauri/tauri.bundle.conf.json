@@ -1,0 +1,17 @@
+{
+  "bundle": {
+    "externalBin": ["binaries/quicksend-shell"],
+    "resources": {
+      "binaries/quicksend_menu.dll": "quicksend_menu.dll",
+      "binaries/QuickSendMenu.msix": "QuickSendMenu.msix",
+      "binaries/QuickSendMenu.cer": "QuickSendMenu.cer",
+      "binaries/win11-menu.ps1": "win11-menu.ps1"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "./windows/hooks.nsh"
+      }
+    }
+  }
+}

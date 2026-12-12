@@ -1,4 +1,5 @@
-//! Launched by Explorer's "Send to Phone" with one file path. Shows nothing on success.
+//! Launched by Explorer's "Send to Phone" with file or folder paths. Shows nothing on success.
+//! Folders are sent as "<name> (folder).zip".
 //!
 //! 1. Hands the path to the running tray app over a named pipe (~ms; the tray app keeps
 //!    a warm QUIC connection to the phone).
@@ -28,7 +29,10 @@ fn main() {
 #[cfg(windows)]
 fn register() -> Result<()> {
     let exe = std::env::current_exe()?;
-    quicksend_shell::context_menu::install(&exe, &exe)
+    // Prefer the app's icon when installed next to QuickSend.exe.
+    let app = exe.with_file_name("QuickSend.exe");
+    let icon = if app.exists() { app } else { exe.clone() };
+    quicksend_shell::context_menu::install(&exe, &icon)
 }
 
 #[cfg(windows)]
@@ -95,7 +99,14 @@ async fn send_directly(files: &[PathBuf]) -> Result<()> {
     for file in files.iter().cloned() {
         let conn = conn.clone();
         tasks.push(tokio::spawn(async move {
-            sender::send_file(&conn, &file, |_| {}).await.with_context(|| format!("{}", file.display()))
+            let (path, _zip) = if file.is_dir() {
+                let dir = file.clone();
+                let zip = tokio::task::spawn_blocking(move || quicksend_core::folder::zip_folder(&dir, |_| {})).await??;
+                (zip.path.clone(), Some(zip))
+            } else {
+                (file.clone(), None)
+            };
+            sender::send_file(&conn, &path, |_| {}).await.with_context(|| format!("{}", file.display()))
         }));
     }
     for task in tasks {

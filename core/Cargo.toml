@@ -9,6 +9,8 @@ license.workspace = true
 default = []
 # mDNS browsing/advertising through the `mdns-sd` crate (desktop side and test tools).
 mdns = ["dep:mdns-sd"]
+# Sending folders as a .zip (desktop side).
+folder = ["dep:zip"]
 
 [dependencies]
 anyhow.workspace = true
@@ -27,6 +29,7 @@ serde_json.workspace = true
 socket2.workspace = true
 tokio.workspace = true
 url.workspace = true
+zip = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile = "3"
