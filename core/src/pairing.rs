@@ -128,7 +128,7 @@ mod tests {
 
     #[test]
     fn uri_roundtrip() {
-        let t = PairingTicket { pc_fp: "a".repeat(64), pc_name: "Mi PC & más".into(), token: "abc123".into() };
+        let t = PairingTicket { pc_fp: "a".repeat(64), pc_name: "My PC & más".into(), token: "abc123".into() };
         assert_eq!(PairingTicket::parse(&t.to_uri()).unwrap(), t);
     }
 }

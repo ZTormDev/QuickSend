@@ -166,23 +166,23 @@ mod tests {
     #[test]
     fn zips_a_tree() {
         let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().join("Fotos");
+        let root = tmp.path().join("Photos");
         fs::create_dir_all(root.join("sub/empty")).unwrap();
-        fs::write(root.join("a.txt"), "hola".repeat(1000)).unwrap();
+        fs::write(root.join("a.txt"), "text".repeat(1000)).unwrap();
         fs::write(root.join("sub/b.jpg"), [1u8; 5000]).unwrap();
         assert_eq!(folder_size(&root), 9000);
 
         let mut last = 0;
         let z = zip_folder(&root, |n| last = n).unwrap();
         assert_eq!(last, 9000);
-        assert!(z.path.ends_with("Fotos (folder).zip"));
+        assert!(z.path.ends_with("Photos (folder).zip"));
 
         let mut archive = zip::ZipArchive::new(File::open(&z.path).unwrap()).unwrap();
         let mut names: Vec<String> = (0..archive.len()).map(|i| archive.by_index(i).unwrap().name().unwrap().to_string()).collect();
         names.sort();
-        assert_eq!(names, ["Fotos/", "Fotos/a.txt", "Fotos/sub/", "Fotos/sub/b.jpg", "Fotos/sub/empty/"]);
+        assert_eq!(names, ["Photos/", "Photos/a.txt", "Photos/sub/", "Photos/sub/b.jpg", "Photos/sub/empty/"]);
         let mut s = String::new();
-        archive.by_name("Fotos/a.txt").unwrap().read_to_string(&mut s).unwrap();
+        archive.by_name("Photos/a.txt").unwrap().read_to_string(&mut s).unwrap();
         assert_eq!(s.len(), 4000);
 
         let tmp_dir = z.path.parent().unwrap().to_path_buf();

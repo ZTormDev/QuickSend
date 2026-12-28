@@ -5,8 +5,8 @@
 <h1 align="center">QuickSend</h1>
 
 <p align="center">
-  Pasa archivos entre tu PC y tu Android en un par de clics.<br>
-  Sin cables, sin nube y sin cuentas: van directos por tu Wi-Fi.
+  Move files between your PC and your Android phone in a couple of clicks.<br>
+  No cables, no cloud and no accounts: they go straight over your Wi-Fi.
 </p>
 
 <p align="center">
@@ -16,62 +16,62 @@
 </p>
 
 <p align="center">
-  <img src="docs/img/desktop.png" width="360" alt="QuickSend en el PC">
+  <img src="docs/img/desktop.png" width="360" alt="QuickSend on the PC">
   &nbsp;&nbsp;
-  <img src="docs/img/android.png" width="360" alt="QuickSend en Android">
+  <img src="docs/img/android.png" width="360" alt="QuickSend on Android">
 </p>
 
-## Cómo se usa
+## Using it
 
-- **Del PC al teléfono:** clic derecho en un archivo o carpeta → **Send to Phone**, o arrástralo a la ventana.
-  Las fotos y videos aparecen al instante en tu galería.
-- **Del teléfono al PC:** **Compartir → QuickSend** desde cualquier app. Se guardan en `Documentos/QuickSend`.
+- **PC to phone:** right-click a file or folder → **Send to Phone**, or drop it on the window. Photos and videos show
+  up in your gallery right away.
+- **Phone to PC:** **Share → QuickSend** from any app. Files are saved in `Documents/QuickSend`.
 
-No hay que aceptar nada en el otro lado: una vez emparejados, los archivos simplemente llegan.
+There is nothing to accept on the other side: once paired, files simply arrive.
 
-## Instalación
+## Installation
 
-Necesitas la app en los dos dispositivos, conectados a la misma red.
+You need the app on both devices, connected to the same network.
 
-**1. En el PC**
+**1. On your PC**
 
-- **Windows 10/11:** ejecuta [QuickSend-Windows-Setup.exe](https://github.com/ZTormDev/QuickSend/releases/latest/download/QuickSend-Windows-Setup.exe). Como el instalador no
-  tiene una firma comercial, Windows puede mostrar "Windows protegió su PC": pulsa *Más información → Ejecutar de
-  todas formas*. También pedirá permiso para agregar el certificado del menú de clic derecho.
-- **Linux:** descarga [QuickSend-Linux-x86_64.tar.gz](https://github.com/ZTormDev/QuickSend/releases/latest/download/QuickSend-Linux-x86_64.tar.gz) y ejecuta:
+- **Windows 10/11:** run [QuickSend-Windows-Setup.exe](https://github.com/ZTormDev/QuickSend/releases/latest/download/QuickSend-Windows-Setup.exe). The installer has no
+  commercial signature, so Windows may say "Windows protected your PC": click *More info → Run anyway*. It also asks for
+  permission to add the certificate used by the right-click menu.
+- **Linux:** download [QuickSend-Linux-x86_64.tar.gz](https://github.com/ZTormDev/QuickSend/releases/latest/download/QuickSend-Linux-x86_64.tar.gz) and run:
 
   ```bash
   tar xzf QuickSend-Linux-x86_64.tar.gz && ./QuickSend/install.sh
   ```
 
-  Está pensado para KDE Plasma (el clic derecho funciona en Dolphin) y necesita WebKitGTK 4.1.
+  It is made for KDE Plasma (the right-click menu works in Dolphin) and needs WebKitGTK 4.1.
 
-**2. En el teléfono** (Android 10 o superior)
+**2. On your phone** (Android 10 or later)
 
-Descarga [QuickSend-Android.apk](https://github.com/ZTormDev/QuickSend/releases/latest/download/QuickSend-Android.apk) y ábrelo. Android te pedirá permitir la instalación desde
-el navegador.
+Download [QuickSend-Android.apk](https://github.com/ZTormDev/QuickSend/releases/latest/download/QuickSend-Android.apk) and open it. Android will ask you to allow installs from your
+browser.
 
-**3. Emparéjalos**
+**3. Pair them**
 
-Pulsa **Pair your phone** en el PC y escanea el código con la app del teléfono. Solo se hace una vez.
+Click **Pair your phone** on the PC and scan the code with the phone app. You only do this once.
 
-> Para que el teléfono pueda enviar cuando quieras, QuickSend tiene que estar abierto en el PC: activa
-> *Start when you log in* en los ajustes.
+> QuickSend must be running on the PC for your phone to send files to it: turn on *Start when you log in* in the
+> settings.
 
-## Privacidad y seguridad
+## Privacy and security
 
-- Los archivos van directamente de un dispositivo al otro, cifrados con TLS 1.3. No hay servidores.
-- Cada dispositivo solo acepta archivos del que emparejaste con el código QR.
-- El PC no abre puertos, así que no hay que tocar el firewall.
-- Cada archivo se verifica al llegar, y nunca se sobrescribe uno que ya tengas.
+- Files go directly from one device to the other, encrypted with TLS 1.3. There are no servers.
+- Each device only accepts files from the one you paired with the QR code.
+- The PC opens no ports, so there is no firewall to configure.
+- Every file is verified on arrival, and existing files are never overwritten.
 
-## ¿Va lento?
+## Is it slow?
 
-La velocidad depende de tu Wi-Fi. Conecta los dos dispositivos a la banda de **5 GHz**, o el PC por cable al router.
+Speed depends on your Wi-Fi. Connect both devices to the **5 GHz** band, or plug the PC into the router.
 
-## Desarrollo
+## Development
 
-Rust (QUIC), Tauri + Svelte en el PC y Kotlin + Jetpack Compose en Android. La arquitectura y las instrucciones para
-compilar están en [docs/DESARROLLO.md](docs/DESARROLLO.md).
+Rust (QUIC), Tauri + Svelte on the PC, and Kotlin + Jetpack Compose on Android. The architecture and build instructions
+are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-Licencia [MIT](LICENSE).
+[MIT](LICENSE) license.

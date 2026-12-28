@@ -54,7 +54,6 @@ cat > "$desktop" <<DESKTOP
 Type=Application
 Name=QuickSend
 Comment=Send files between your phone and computer
-Comment[es]=Envía archivos entre tu teléfono y tu computador
 Exec="$lib/QuickSend"
 Icon=quicksend
 Categories=Network;FileTransfer;

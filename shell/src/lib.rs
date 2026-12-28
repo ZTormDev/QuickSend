@@ -61,7 +61,6 @@ pub mod context_menu {
                  Actions=sendToPhone;\n\n\
                  [Desktop Action sendToPhone]\n\
                  Name=Send to Phone\n\
-                 Name[es]=Enviar al teléfono\n\
                  Icon=quicksend\n\
                  {exec}\n"
             ),

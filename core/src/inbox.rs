@@ -108,13 +108,13 @@ mod tests {
         let dir = tmp.path().join("QuickSend");
         let inbox = Inbox::new(dir.clone());
         for (id, body) in [(1, "aa"), (2, "bb")] {
-            let f = incoming(id, "foto.jpg");
+            let f = incoming(id, "photo.jpg");
             inbox.open(&f).unwrap().write_all(body.as_bytes()).unwrap();
             inbox.publish(&f).unwrap();
         }
-        assert_eq!(fs::read(dir.join("foto.jpg")).unwrap(), b"aa");
-        assert_eq!(fs::read(dir.join("foto (1).jpg")).unwrap(), b"bb");
-        let modified = fs::metadata(dir.join("foto.jpg")).unwrap().modified().unwrap();
+        assert_eq!(fs::read(dir.join("photo.jpg")).unwrap(), b"aa");
+        assert_eq!(fs::read(dir.join("photo (1).jpg")).unwrap(), b"bb");
+        let modified = fs::metadata(dir.join("photo.jpg")).unwrap().modified().unwrap();
         assert_eq!(modified.duration_since(UNIX_EPOCH).unwrap().as_secs(), 1_700_000_000);
 
         inbox.open(&incoming(3, "x")).unwrap();
