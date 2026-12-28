@@ -1,0 +1,8 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- The mark of desktop/app-icon.svg, scaled into the adaptive icon safe zone. -->
+    <group android:scaleX="0.295" android:scaleY="0.295" android:translateX="16.24" android:translateY="16.24">
+        <path android:strokeColor="#3DDC97" android:strokeWidth="28" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M70,104H186L146,64" />
+        <path android:strokeColor="#F4F7F5" android:strokeWidth="28" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M186,152H70L110,192" />
+    </group>
+</vector>

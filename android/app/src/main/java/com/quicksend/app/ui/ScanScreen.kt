@@ -33,7 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.LaptopWindows
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -134,7 +134,7 @@ fun ScanScreen(onClose: () -> Unit) {
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             Surface(
-                shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -166,11 +166,11 @@ fun ScanScreen(onClose: () -> Unit) {
                         }
                         is ScanStep.Done -> {
                             LaunchedEffect(s) { delay(1400); onClose() }
-                            Icon(Icons.Rounded.CheckCircle, null, tint = Color(0xFF22C55E), modifier = Modifier.size(56.dp))
+                            Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(56.dp))
                             Spacer(Modifier.height(12.dp))
                             Text("Paired with ${s.name}", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                             Spacer(Modifier.height(4.dp))
-                            Text("Right-click any file on your PC → Send to Phone", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                            Text("You can now send files in both directions", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                         }
                         is ScanStep.Failed -> {
                             Text("Couldn't pair", style = MaterialTheme.typography.titleLarge)
@@ -190,9 +190,9 @@ fun ScanScreen(onClose: () -> Unit) {
 @Composable
 private fun ConfirmSheet(info: PairingCodeInfo, onCancel: () -> Unit, onPair: () -> Unit) {
     Box(
-        Modifier.size(64.dp).background(BrandGradient, RoundedCornerShape(20.dp)),
+        Modifier.size(56.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(16.dp)),
         contentAlignment = Alignment.Center,
-    ) { Icon(Icons.Rounded.LaptopWindows, null, tint = Color.White, modifier = Modifier.size(32.dp)) }
+    ) { Icon(Icons.Rounded.Computer, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(28.dp)) }
     Spacer(Modifier.height(16.dp))
     Text("Pair with ${info.pcName}?", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
     Spacer(Modifier.height(10.dp))
@@ -212,7 +212,7 @@ private fun ConfirmSheet(info: PairingCodeInfo, onCancel: () -> Unit, onPair: ()
     }
 }
 
-/** Dimmed camera with a rounded clear window and gradient corners. */
+/** Dimmed camera with a clear, outlined window. */
 @Composable
 private fun ScanOverlay() {
     Canvas(
@@ -223,8 +223,8 @@ private fun ScanOverlay() {
         drawRect(Color.Black.copy(alpha = 0.55f))
         drawRoundRect(Color.Transparent, topLeft, Size(side, side), CornerRadius(48f, 48f), blendMode = BlendMode.Clear)
         drawRoundRect(
-            BrandGradient, topLeft, Size(side, side), CornerRadius(48f, 48f),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 8f),
+            Color.White, topLeft, Size(side, side), CornerRadius(48f, 48f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 5f),
         )
     }
 }

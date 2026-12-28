@@ -1,13 +1,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod incoming;
 mod pipe;
 mod state;
+#[cfg(target_os = "linux")]
+mod tray_linux;
 
 use state::{AppState, PairingView, UiState};
 use std::sync::Arc;
-use tauri::menu::{Menu, MenuItem};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, State, WindowEvent};
+use tauri_plugin_opener::OpenerExt;
 
 type AppStateRef<'a> = State<'a, Arc<AppState>>;
 
@@ -56,6 +58,24 @@ fn clear_finished(state: AppStateRef) {
 }
 
 #[tauri::command]
+async fn open_inbox(app: AppHandle, state: AppStateRef<'_>) -> Result<(), String> {
+    let dir = &state.inbox_dir;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Opens the file of a finished transfer, or shows it in the file manager.
+#[tauri::command]
+async fn open_transfer(app: AppHandle, state: AppStateRef<'_>, id: u64, reveal: bool) -> Result<(), String> {
+    let path = state.transfer_path(id).filter(|p| p.exists()).ok_or("The file is no longer there")?;
+    if reveal {
+        app.opener().reveal_item_in_dir(&path).map_err(|e| e.to_string())
+    } else {
+        app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+    }
+}
+
+#[tauri::command]
 fn set_context_menu(state: AppStateRef, enabled: bool) -> Result<(), String> {
     state.set_context_menu(enabled).map_err(err)
 }
@@ -68,7 +88,14 @@ fn show_main(app: &AppHandle) {
     }
 }
 
+#[cfg(target_os = "linux")]
+use tray_linux::build_tray;
+
+#[cfg(not(target_os = "linux"))]
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+
     let open = MenuItem::with_id(app, "open", "Open QuickSend", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &quit])?;
@@ -103,11 +130,14 @@ fn main() {
             Some(vec!["--minimized"]),
         ))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(move |app| {
             let state = AppState::init(app.handle().clone())?;
             app.manage(state.clone());
             build_tray(app)?;
             pipe::spawn(app.handle().clone());
+            state.clone().watch_rings();
             // Warm up: find the phone now so the first send starts instantly.
             tauri::async_runtime::spawn(async move { state.check_phone().await });
             if !start_hidden {
@@ -130,6 +160,8 @@ fn main() {
             send_files,
             check_phone,
             clear_finished,
+            open_inbox,
+            open_transfer,
             set_context_menu,
         ])
         .run(tauri::generate_context!())

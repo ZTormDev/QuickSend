@@ -1,10 +1,12 @@
 //! Wire protocol. Every request uses its own bidirectional QUIC stream:
 //!
 //! ```text
-//! client -> server : [u32 BE len][JSON Request]
-//! File only        : [size bytes of content][32-byte BLAKE3 of content]
-//! server -> client : [u32 BE len][JSON Response]
+//! opener -> other : [u32 BE len][JSON Request]
+//! File only       : [size bytes of content][32-byte BLAKE3 of content]
+//! other -> opener : [u32 BE len][JSON Response]
 //! ```
+//!
+//! The PC always opens the connection, but either side opens streams on it to send files.
 //!
 //! Several files are sent concurrently on separate streams of one connection.
 
@@ -25,7 +27,10 @@ pub const ERR_CANCELLED: u32 = 2;
 pub enum Request {
     /// PC -> phone during pairing. The phone answers with [`Response::PairProof`].
     Pair { name: String },
-    /// PC -> phone: a file follows on the same stream.
+    /// PC -> phone, right after connecting: "I can receive files over this connection".
+    /// Phone -> PC: checks that the connection is alive. Answered with [`Response::Done`].
+    Hello { name: String },
+    /// A file follows on the same stream.
     File(FileHeader),
 }
 
@@ -107,11 +112,22 @@ pub fn sanitize_file_name(name: &str) -> String {
     let trimmed = cleaned.trim().trim_matches('.').to_string();
     if trimmed.is_empty() {
         "file".to_string()
-    } else if trimmed.len() > 200 {
-        trimmed.chars().take(200).collect()
     } else {
-        trimmed
+        shorten(trimmed, 200)
     }
+}
+
+/// Cuts a file name to `max` bytes (file systems allow 255), keeping its extension.
+fn shorten(name: String, max: usize) -> String {
+    if name.len() <= max {
+        return name;
+    }
+    let ext = name.rfind('.').map(|i| &name[i..]).filter(|e| e.len() <= 16).unwrap_or("");
+    let mut end = max - ext.len();
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}{ext}", &name[..end])
 }
 
 #[cfg(test)]
@@ -131,5 +147,7 @@ mod tests {
         assert_eq!(sanitize_file_name("../../etc/passwd"), "passwd");
         assert_eq!(sanitize_file_name("C:\\x\\a:b.txt"), "a_b.txt");
         assert_eq!(sanitize_file_name(".."), "file");
+        let long = sanitize_file_name(&format!("{}.jpg", "ñ".repeat(300)));
+        assert!(long.len() <= 200 && long.ends_with("ñ.jpg"));
     }
 }

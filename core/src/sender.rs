@@ -1,8 +1,10 @@
-//! PC side: keeps one warm QUIC connection to the paired phone and pushes files over it.
+//! Sending files (both sides), and the PC side: one warm QUIC connection to the paired phone,
+//! used to push files and to receive the ones the phone sends back.
 
 use crate::identity::Identity;
 use crate::peers::Peer;
 use crate::proto::{read_msg, write_msg, FileHeader, Request, Response};
+use crate::receiver::{receive_file, FileReceiver};
 use crate::tls::ServerPin;
 use crate::transport::{client_config, client_endpoint, SERVER_NAME};
 use anyhow::{anyhow, bail, Context, Result};
@@ -23,12 +25,19 @@ pub struct Sender {
     endpoint: Endpoint,
     identity: Identity,
     conn: Mutex<Option<(String, Connection)>>,
+    /// How received files are handled and the name we introduce ourselves with.
+    incoming: Option<(FileReceiver, String)>,
 }
 
 impl Sender {
     /// Must be called inside a tokio runtime.
     pub fn new(identity: Identity) -> Result<Self> {
-        Ok(Self { endpoint: client_endpoint()?, identity, conn: Mutex::new(None) })
+        Ok(Self { endpoint: client_endpoint()?, identity, conn: Mutex::new(None), incoming: None })
+    }
+
+    /// Also accepts files from the phone on the connections this sender opens.
+    pub fn with_receiver(identity: Identity, name: String, files: FileReceiver) -> Result<Self> {
+        Ok(Self { incoming: Some((files, name)), ..Self::new(identity)? })
     }
 
     pub fn endpoint(&self) -> &Endpoint {
@@ -51,7 +60,28 @@ impl Sender {
         let conn = self.establish(phone).await?;
         let addr = conn.remote_address();
         *guard = Some((phone.fp.clone(), conn.clone()));
+        if let Some((files, name)) = &self.incoming {
+            tokio::spawn(serve_phone(conn.clone(), phone.clone(), files.clone()));
+            let (conn, name) = (conn.clone(), name.clone());
+            tokio::spawn(async move {
+                if let Err(e) = hello(&conn, &name).await {
+                    log::debug!("hello failed: {e:#}");
+                }
+            });
+        }
         Ok((conn, addr))
+    }
+
+    /// The phone asked us to connect, so it sees no usable connection: check the cached one
+    /// (it may be a leftover from another network) and open a new one if needed.
+    pub async fn reconnect(&self, phone: &Peer) -> Result<(Connection, SocketAddr)> {
+        let cached = self.conn.lock().await.as_ref().map(|(_, conn)| conn.clone());
+        if let (Some(conn), Some((_, name))) = (cached, &self.incoming) {
+            if !matches!(tokio::time::timeout(CONNECT_TIMEOUT, hello(&conn, name)).await, Ok(Ok(()))) {
+                conn.close(0u32.into(), b"stale");
+            }
+        }
+        self.connect(phone).await
     }
 
     /// Drops the cached connection (e.g. after unpairing).
@@ -98,11 +128,46 @@ impl Sender {
     }
 }
 
+/// Introduces ourselves on a connection and waits for the answer.
+pub(crate) async fn hello(conn: &Connection, name: &str) -> Result<()> {
+    let (mut send, mut recv) = conn.open_bi().await?;
+    write_msg(&mut send, &Request::Hello { name: name.to_string() }).await?;
+    send.finish()?;
+    match read_msg::<Response>(&mut recv).await? {
+        Response::Done => Ok(()),
+        other => bail!("unexpected response: {other:?}"),
+    }
+}
+
+/// PC side: handles the streams the phone opens. The phone's certificate is already pinned.
+async fn serve_phone(conn: Connection, phone: Peer, files: FileReceiver) {
+    while let Ok((mut send, mut recv)) = conn.accept_bi().await {
+        let (phone, files) = (phone.clone(), files.clone());
+        tokio::spawn(async move {
+            let result = async {
+                match read_msg::<Request>(&mut recv).await? {
+                    Request::File(header) => return receive_file(&files, phone, header, send, recv).await,
+                    Request::Hello { .. } => write_msg(&mut send, &Response::Done).await?,
+                    Request::Pair { .. } => {
+                        write_msg(&mut send, &Response::Rejected { reason: "not supported".into() }).await?
+                    }
+                }
+                send.finish()?;
+                Ok::<_, anyhow::Error>(())
+            }
+            .await;
+            if let Err(e) = result {
+                log::debug!("stream from phone failed: {e:#}");
+            }
+        });
+    }
+}
+
 /// Streams one file over its own QUIC stream. `progress` receives bytes sent so far.
 pub async fn send_file(
     conn: &Connection,
     path: &Path,
-    mut progress: impl FnMut(u64) + Send,
+    progress: impl FnMut(u64) + Send,
 ) -> Result<()> {
     let meta = tokio::fs::metadata(path)
         .await
@@ -110,14 +175,13 @@ pub async fn send_file(
     if !meta.is_file() {
         bail!("{} is not a file", path.display());
     }
-    let size = meta.len();
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "file".into());
     let header = FileHeader {
         name,
-        size,
+        size: meta.len(),
         mime: mime_guess::from_path(path).first().map(|m| m.essence_str().to_string()),
         modified_ms: meta
             .modified()
@@ -126,14 +190,28 @@ pub async fn send_file(
             .map(|d| d.as_millis() as i64),
     };
 
+    let path = path.to_path_buf();
+    let file = tokio::task::spawn_blocking(move || {
+        std::fs::File::open(&path).with_context(|| format!("reading {}", path.display()))
+    })
+    .await??;
+    send_open_file(conn, file, header, progress).await
+}
+
+/// Like [`send_file`] for an already open file, read from its current position.
+pub async fn send_open_file(
+    conn: &Connection,
+    mut file: std::fs::File,
+    header: FileHeader,
+    mut progress: impl FnMut(u64) + Send,
+) -> Result<()> {
+    let size = header.size;
     let (mut send, mut recv) = conn.open_bi().await?;
     write_msg(&mut send, &Request::File(header)).await?;
 
     // Disk reads and hashing run on a blocking thread, overlapped with network sends.
     let (tx, mut rx) = mpsc::channel(8);
-    let file_path = path.to_path_buf();
     let reader = tokio::task::spawn_blocking(move || -> Result<[u8; 32]> {
-        let mut file = std::fs::File::open(&file_path)?;
         let mut hasher = blake3::Hasher::new();
         let mut remaining = size;
         while remaining > 0 {
@@ -164,7 +242,7 @@ pub async fn send_file(
         if let Err(e) = send.write_chunk(chunk).await {
             drop(rx);
             let _ = reader.await;
-            return Err(e).context("phone stopped the transfer");
+            return Err(e).context("the other device stopped the transfer");
         }
         if last.elapsed() >= PROGRESS_INTERVAL {
             progress(sent);
@@ -178,7 +256,7 @@ pub async fn send_file(
 
     match read_msg::<Response>(&mut recv).await.context("waiting for confirmation")? {
         Response::Done => Ok(()),
-        Response::Rejected { reason } => bail!("phone rejected the file: {reason}"),
+        Response::Rejected { reason } => bail!("the other device rejected the file: {reason}"),
         other => bail!("unexpected response: {other:?}"),
     }
 }

@@ -1,19 +1,92 @@
-//! Shared between the Explorer helper exe and the tray app:
-//! the context-menu registration and the local IPC (named pipe) protocol.
+//! Shared between the file-manager helper and the tray app: the context-menu registration
+//! and the local IPC protocol (named pipe on Windows, Unix socket on Linux).
 
 use serde::{Deserialize, Serialize};
 
-/// Message the Explorer helper sends to the tray app, one JSON object per line.
+/// Message the file-manager helper sends to the tray app, one JSON object per line.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SendRequest {
     pub files: Vec<String>,
 }
 
+#[cfg(windows)]
 /// Per-user pipe name, so two Windows accounts never talk to each other's tray app.
 pub fn pipe_name() -> String {
     let user = std::env::var("USERNAME").unwrap_or_else(|_| "user".into());
     let user: String = user.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
     format!(r"\\.\pipe\QuickSend-{user}")
+}
+
+/// Socket of the tray app, in the per-user runtime directory (only its owner can enter it).
+#[cfg(unix)]
+pub fn socket_path() -> std::path::PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(quicksend_core::default_data_dir)
+        .join("quicksend.sock")
+}
+
+#[cfg(unix)]
+pub mod context_menu {
+    //! KDE service menu: Dolphin shows it for files and folders. Per-user, no root.
+
+    use anyhow::Result;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+
+    fn menu_file() -> PathBuf {
+        quicksend_core::xdg_dir("XDG_DATA_HOME", ".local/share").join("kio/servicemenus/quicksend.desktop")
+    }
+
+    fn exec_line(helper_exe: &Path) -> String {
+        format!("Exec=\"{}\" %F", helper_exe.display())
+    }
+
+    /// `_icon` is only used on Windows; here the icon comes from the installed icon theme.
+    pub fn install(helper_exe: &Path, _icon: &Path) -> Result<()> {
+        let file = menu_file();
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let exec = exec_line(helper_exe);
+        std::fs::write(
+            &file,
+            format!(
+                "[Desktop Entry]\n\
+                 Type=Service\n\
+                 MimeType=application/octet-stream;inode/directory;\n\
+                 X-KDE-Protocols=file\n\
+                 X-KDE-Priority=TopLevel\n\
+                 Actions=sendToPhone;\n\n\
+                 [Desktop Action sendToPhone]\n\
+                 Name=Send to Phone\n\
+                 Name[es]=Enviar al teléfono\n\
+                 Icon=quicksend\n\
+                 {exec}\n"
+            ),
+        )?;
+        // Plasma ignores per-user service menus that are not executable.
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755))?;
+        Ok(())
+    }
+
+    pub fn uninstall() -> Result<()> {
+        match std::fs::remove_file(menu_file()) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+
+    /// Installed and pointing at `helper_exe`.
+    pub fn is_installed_for(helper_exe: &Path) -> bool {
+        let exec = exec_line(helper_exe);
+        std::fs::read_to_string(menu_file()).is_ok_and(|s| s.lines().any(|l| l == exec))
+    }
+
+    pub fn is_installed() -> bool {
+        menu_file().exists()
+    }
 }
 
 #[cfg(windows)]

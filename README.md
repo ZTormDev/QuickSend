@@ -1,7 +1,10 @@
 # QuickSend
 
-Clic derecho en cualquier archivo de Windows → **Send to Phone** → aparece en tu teléfono Android.
-Sin confirmaciones, sin nube y sin cables. El teléfono solo muestra una notificación de "archivo recibido".
+Archivos entre tu PC (Windows o Linux) y tu teléfono Android, en los dos sentidos. Sin nube y sin cables.
+
+- **PC → teléfono**: clic derecho en cualquier archivo → **Send to Phone**, o arrástralo a la ventana.
+- **Teléfono → PC**: *Compartir* → **QuickSend** en cualquier app, o los botones *Send photos* / *Send files*.
+  Los archivos se guardan en `Documentos/QuickSend` sin sobrescribir los que ya existan.
 
 ## Cómo funciona
 
@@ -20,7 +23,11 @@ Explorer ──► quicksend-shell.exe ──(named pipe, ~20 ms)──► Quick
   El token del QR nunca viaja por la red: el teléfono demuestra que lo vio con un HMAC.
 - **Descubrimiento**: el teléfono se anuncia por mDNS (`_quicksend._udp`) con su huella. El PC prueba
   primero la última IP conocida y, si falla, lo busca por mDNS. **El PC nunca abre puertos.**
-- **Windows** (`desktop/`, `shell/`): app de bandeja Tauri 2 + Svelte 5 + Tailwind con efecto Mica.
+- **Del teléfono al PC**: los archivos viajan por la conexión que abrió el PC. Si no hay ninguna, el teléfono
+  "toca el timbre": se anuncia un momento por mDNS como `_quicksend-tx._udp` y el PC, al verlo, se conecta.
+  Cualquiera en la red puede tocar el timbre, pero el PC solo se conecta al certificado emparejado.
+  QuickSend tiene que estar abierto en el PC (activa *Start when you log in*).
+- **Windows** (`desktop/`, `shell/`): app de bandeja Tauri 2 + Svelte 5 + Tailwind.
   `quicksend-shell.exe` es el ejecutable que lanza el menú contextual: le pasa el archivo a la app de
   bandeja y, si esta no está abierta, lo envía él mismo. Solo muestra algo si hay un error.
 - **Android** (`android/`, `ffi/`): Kotlin + Jetpack Compose + Material 3. Un servicio en primer plano
@@ -38,6 +45,31 @@ Explorer ──► quicksend-shell.exe ──(named pipe, ~20 ms)──► Quick
 | `ffi/` | API para Kotlin (UniFFI) |
 | `android/` | App Android |
 | `tools/fake-phone/` | "Teléfono" de escritorio para probar sin Android |
+
+## Linux (KDE Plasma)
+
+```bash
+./scripts/install-linux.sh              # compila e instala para tu usuario, sin root (repetir para actualizar)
+./scripts/install-linux.sh --uninstall
+```
+
+Requisitos: Rust, Node.js y `webkit2gtk-4.1`. Agrega **Enviar al teléfono** al clic derecho de Dolphin
+(service menu de KDE), el icono de bandeja (StatusNotifierItem) y la app al menú de aplicaciones.
+`quicksend-shell` habla con la app por un socket Unix en `$XDG_RUNTIME_DIR`. Los datos están en
+`~/.local/share/quicksend`.
+
+## Compilar la app Android en Linux
+
+```bash
+cargo install cargo-ndk
+./scripts/build-android.sh    # necesita JDK 17 y el SDK con platform 35, build-tools 34 y NDK
+```
+
+El APK se firma con la clave de depuración de cada máquina: para instalar uno compilado en otro equipo hay que
+desinstalar antes el anterior (y volver a emparejar).
+
+El logo está en `desktop/app-icon.svg` (`npx tauri icon app-icon.svg` regenera los iconos de escritorio) y en
+`android/app/src/main/res/drawable/ic_launcher_foreground.xml`.
 
 ## Desarrollo
 
@@ -71,6 +103,8 @@ cargo run -p quicksend-fake-phone -- --out C:\temp\recibidos --pair "<link copia
 - [x] App Android (receptor en segundo plano, MediaStore, notificaciones, escáner QR)
 - [x] Carpetas: se envían como `<nombre> (folder).zip`
 - [x] Instalador `.exe`
+- [x] Linux (KDE Plasma)
+- [x] Envío del teléfono al PC
 - [ ] Wi-Fi Direct para más velocidad sin pasar por el router
 
 ### Menú de Windows 11 y certificado

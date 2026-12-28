@@ -2,9 +2,11 @@
 
 use anyhow::Result;
 use quicksend_core::pairing::{try_pair_at, PairingTicket};
-use quicksend_core::receiver::{IncomingFile, ReceiveHandler, ReceiverNode};
+use quicksend_core::inbox::Inbox;
+use quicksend_core::proto::FileHeader;
+use quicksend_core::receiver::{FileReceiver, IncomingFile, ReceiveHandler, ReceiverNode};
 use quicksend_core::sender::{send_file, Sender};
-use quicksend_core::{Identity, Peer};
+use quicksend_core::{Identity, Peer, PeerStore};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -114,5 +116,67 @@ async fn pair_and_send() -> Result<()> {
     let results = handler.results.lock().unwrap();
     assert_eq!(results.len(), 3);
     assert!(results.iter().all(|(_, r)| r.is_ok()));
+    Ok(())
+}
+
+struct PcInbox(Inbox);
+
+impl ReceiveHandler for PcInbox {
+    fn open(&self, file: &IncomingFile) -> Result<std::fs::File> {
+        self.0.open(file)
+    }
+    fn publish(&self, file: &IncomingFile) -> Result<()> {
+        self.0.publish(file).map(|_| ())
+    }
+    fn finished(&self, file: &IncomingFile, result: Result<(), String>) {
+        if result.is_err() {
+            self.0.discard(file.id);
+        }
+    }
+}
+
+/// The phone sends files over the connection the PC opened.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn phone_sends_to_pc() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let out = tmp.path().join("Documents/QuickSend");
+    let pc = Identity::generate()?;
+    let mut paired = PeerStore::load(&tmp.path().join("phone"))?;
+    paired.upsert(Peer { fp: pc.fingerprint().into(), name: "PC".into(), addr: None, paired_at_ms: 0 })?;
+
+    let handler = Arc::new(DirHandler { out: tmp.path().into(), results: Mutex::new(vec![]) });
+    let phone = ReceiverNode::new(&tmp.path().join("phone"), "Phone".into(), handler)?;
+    let addr = format!("127.0.0.1:{}", phone.start(0)?).parse()?;
+    let phone_peer = Peer { fp: phone.identity().fingerprint().into(), name: "Phone".into(), addr: Some(addr), paired_at_ms: 0 };
+
+    // A PC that only sends (the shell helper) must not be offered files.
+    let send_only = Sender::new(pc.clone())?;
+    send_only.connect(&phone_peer).await?;
+    assert!(!phone.wait_connected(pc.fingerprint(), Duration::from_millis(300)).await);
+
+    let files = FileReceiver::new(Arc::new(PcInbox(Inbox::new(out.clone()))));
+    let sender = Sender::with_receiver(pc.clone(), "PC".into(), files)?;
+    sender.connect(&phone_peer).await?;
+    assert!(phone.wait_connected(pc.fingerprint(), Duration::from_secs(5)).await);
+    assert!(phone.ping(pc.fingerprint()).await);
+
+    let data = pseudo_random(20 * 1024 * 1024 + 3, 5);
+    let src = tmp.path().join("src");
+    std::fs::write(&src, &data)?;
+    let header = |size| FileHeader { name: "../IMG 1.jpg".into(), size, mime: None, modified_ms: None };
+    for _ in 0..2 {
+        phone.send_file(pc.fingerprint(), std::fs::File::open(&src)?, header(data.len() as u64), |_| {}).await?;
+    }
+    assert!(std::fs::read(out.join("IMG 1.jpg"))? == data);
+    assert!(std::fs::read(out.join("IMG 1 (1).jpg"))? == data);
+
+    // A file shorter than announced fails and leaves nothing behind.
+    assert!(phone.send_file(pc.fingerprint(), std::fs::File::open(&src)?, header(data.len() as u64 + 1), |_| {}).await.is_err());
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(std::fs::read_dir(&out)?.count(), 2);
+
+    // After unpairing, the connection is gone and the PC is refused.
+    phone.unpair(pc.fingerprint())?;
+    assert!(!phone.ping(pc.fingerprint()).await);
     Ok(())
 }

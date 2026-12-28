@@ -1,9 +1,9 @@
 //! LAN discovery over mDNS. The phone advertises `_quicksend._udp` with its
 //! certificate fingerprint in the TXT record (`fp=`); the PC browses for it.
 
-use crate::SERVICE_TYPE;
+use crate::{RING_TYPE, SERVICE_TYPE};
 use anyhow::Result;
-use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
+use mdns_sd::{ResolvedService, ServiceDaemon, ServiceEvent, ServiceInfo};
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, Instant};
@@ -13,6 +13,39 @@ pub struct Found {
     pub fp: Option<String>,
     pub name: String,
     pub addrs: Vec<SocketAddr>,
+}
+
+impl From<&ResolvedService> for Found {
+    fn from(info: &ResolvedService) -> Self {
+        // IPv4 only: link-local IPv6 needs scope ids and is rarely needed on a LAN.
+        let mut addrs: Vec<SocketAddr> = info
+            .get_addresses_v4()
+            .into_iter()
+            .map(|ip| SocketAddr::new(IpAddr::V4(ip), info.get_port()))
+            .collect();
+        addrs.sort();
+        Found {
+            fp: info.get_property_val_str("fp").map(str::to_lowercase),
+            name: info
+                .get_property_val_str("name")
+                .map(str::to_string)
+                .unwrap_or_else(|| info.get_fullname().to_string()),
+            addrs,
+        }
+    }
+}
+
+/// Calls `on_ring` whenever a phone asks its PC to connect. Anyone on the LAN can ring, so
+/// callers must only use it as a hint to connect to a phone they already trust.
+pub async fn watch_rings(mut on_ring: impl FnMut(Found)) -> Result<()> {
+    let daemon = ServiceDaemon::new()?;
+    let rx = daemon.browse(RING_TYPE)?;
+    while let Ok(event) = rx.recv_async().await {
+        if let ServiceEvent::ServiceResolved(info) = event {
+            on_ring(Found::from(&*info));
+        }
+    }
+    Ok(())
 }
 
 /// Browses for QuickSend phones for up to `timeout`. With `fp_filter`, returns as
@@ -31,25 +64,14 @@ fn browse_blocking(fp_filter: Option<&str>, timeout: Duration) -> Result<Vec<Fou
     while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
         let Ok(event) = rx.recv_timeout(remaining) else { break };
         let ServiceEvent::ServiceResolved(info) = event else { continue };
-        let fp = info.get_property_val_str("fp").map(str::to_lowercase);
-        if let (Some(want), Some(got)) = (fp_filter, fp.as_deref()) {
+        let service = Found::from(&*info);
+        if let (Some(want), Some(got)) = (fp_filter, service.fp.as_deref()) {
             if want != got {
                 continue;
             }
         }
-        // IPv4 first: link-local IPv6 needs scope ids and is rarely needed on a LAN.
-        let mut addrs: Vec<SocketAddr> = info
-            .get_addresses_v4()
-            .into_iter()
-            .map(|ip| SocketAddr::new(IpAddr::V4(ip), info.get_port()))
-            .collect();
-        addrs.sort();
-        let name = info
-            .get_property_val_str("name")
-            .map(str::to_string)
-            .unwrap_or_else(|| info.get_fullname().to_string());
-        let matched = fp_filter.is_some() && fp.is_some();
-        found.insert(info.get_fullname().to_string(), Found { fp, name, addrs });
+        let matched = fp_filter.is_some() && service.fp.is_some();
+        found.insert(info.get_fullname().to_string(), service);
         if matched {
             break;
         }
@@ -66,11 +88,20 @@ pub struct Advertiser {
 
 impl Advertiser {
     pub fn start(fp: &str, name: &str, port: u16) -> Result<Self> {
+        Self::advertise(SERVICE_TYPE, format!("QuickSend-{}", &fp[..fp.len().min(12)]), fp, name, port)
+    }
+
+    /// Asks the PC paired with this phone to connect. Each ring needs a new instance name,
+    /// otherwise the PC would treat it as one it already knows.
+    pub fn ring(fp: &str, name: &str, port: u16) -> Result<Self> {
+        Self::advertise(RING_TYPE, format!("{}-{:x}", &fp[..fp.len().min(12)], crate::now_ms()), fp, name, port)
+    }
+
+    fn advertise(service: &str, instance: String, fp: &str, name: &str, port: u16) -> Result<Self> {
         let daemon = ServiceDaemon::new()?;
-        let instance = format!("QuickSend-{}", &fp[..fp.len().min(12)]);
         let host = format!("{instance}.local.");
         let props = [("fp", fp), ("name", name)];
-        let info = ServiceInfo::new(SERVICE_TYPE, &instance, &host, "", port, &props[..])?
+        let info = ServiceInfo::new(service, &instance, &host, "", port, &props[..])?
             .enable_addr_auto();
         daemon.register(info)?;
         Ok(Self { daemon })

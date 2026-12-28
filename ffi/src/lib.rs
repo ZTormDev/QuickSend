@@ -1,8 +1,9 @@
-//! Kotlin-facing API of the phone receiver. Generated bindings live in
+//! Kotlin-facing API of the phone side: receiving files and sending them back to the PC. Generated bindings live in
 //! `android/app/src/main/java/uniffi/quicksend_ffi/`.
 
 use quicksend_core::identity::short_fingerprint;
 use quicksend_core::pairing::PairingTicket;
+use quicksend_core::proto::FileHeader;
 use quicksend_core::receiver::{IncomingFile, ReceiveHandler, ReceiverNode};
 use quicksend_core::Peer;
 use std::sync::Arc;
@@ -46,6 +47,17 @@ pub struct PairingCodeInfo {
     pub code: String,
 }
 
+/// A file to send, opened by Kotlin.
+#[derive(uniffi::Record)]
+pub struct OutgoingFileInfo {
+    /// Chosen by Kotlin; comes back in `on_send_progress`.
+    pub id: u64,
+    pub name: String,
+    pub size: u64,
+    pub mime: Option<String>,
+    pub modified_ms: Option<i64>,
+}
+
 fn peer_info(p: &Peer) -> PeerInfo {
     PeerInfo { fingerprint: p.fp.clone(), code: short_fingerprint(&p.fp), name: p.name.clone(), paired_at_ms: p.paired_at_ms }
 }
@@ -60,9 +72,25 @@ pub trait ReceiveListener: Send + Sync {
     /// Publish the file on success, delete the partial entry on failure.
     fn on_finished(&self, id: u64, success: bool, error: Option<String>);
     fn on_paired(&self, pc: PeerInfo);
+    fn on_send_progress(&self, id: u64, sent: u64);
+    /// A PC able to receive files connected or went away.
+    fn on_connection_changed(&self, fingerprint: String, connected: bool);
 }
 
-struct Bridge(Box<dyn ReceiveListener>);
+/// SAFETY: `fd` must be a detached descriptor that nothing else will close.
+#[cfg(unix)]
+unsafe fn file_from_fd(fd: i32) -> anyhow::Result<std::fs::File> {
+    use std::os::fd::FromRawFd;
+    anyhow::ensure!(fd >= 0, "the file could not be opened");
+    Ok(std::fs::File::from_raw_fd(fd))
+}
+
+#[cfg(not(unix))]
+unsafe fn file_from_fd(_fd: i32) -> anyhow::Result<std::fs::File> {
+    anyhow::bail!("file descriptors are only supported on Android")
+}
+
+struct Bridge(Arc<dyn ReceiveListener>);
 
 impl ReceiveHandler for Bridge {
     fn open(&self, f: &IncomingFile) -> anyhow::Result<std::fs::File> {
@@ -77,16 +105,8 @@ impl ReceiveHandler for Bridge {
         if fd < 0 {
             anyhow::bail!("the phone could not create the file");
         }
-        #[cfg(unix)]
-        {
-            use std::os::fd::FromRawFd;
-            // SAFETY: Kotlin hands over a detached fd that nothing else will close.
-            Ok(unsafe { std::fs::File::from_raw_fd(fd) })
-        }
-        #[cfg(not(unix))]
-        {
-            anyhow::bail!("file descriptors are only supported on Android")
-        }
+        // SAFETY: Kotlin hands over a detached fd that nothing else will close.
+        unsafe { file_from_fd(fd) }
     }
 
     fn progress(&self, f: &IncomingFile, received: u64) {
@@ -104,12 +124,17 @@ impl ReceiveHandler for Bridge {
     fn paired(&self, pc: &Peer) {
         self.0.on_paired(peer_info(pc));
     }
+
+    fn connection_changed(&self, fp: &str, connected: bool) {
+        self.0.on_connection_changed(fp.to_string(), connected);
+    }
 }
 
 #[derive(uniffi::Object)]
 pub struct QuickSendNode {
     rt: tokio::runtime::Runtime,
     node: ReceiverNode,
+    listener: Arc<dyn ReceiveListener>,
 }
 
 #[uniffi::export]
@@ -122,8 +147,9 @@ impl QuickSendNode {
             .enable_all()
             .build()
             .map_err(anyhow::Error::from)?;
-        let node = ReceiverNode::new(std::path::Path::new(&data_dir), device_name, Arc::new(Bridge(listener)))?;
-        Ok(Arc::new(Self { rt, node }))
+        let listener: Arc<dyn ReceiveListener> = Arc::from(listener);
+        let node = ReceiverNode::new(std::path::Path::new(&data_dir), device_name, Arc::new(Bridge(listener.clone())))?;
+        Ok(Arc::new(Self { rt, node, listener }))
     }
 
     /// Starts listening (falls back to a free port if `port` is taken). Returns the port.
@@ -160,6 +186,27 @@ impl QuickSendNode {
     pub fn pair(&self, qr: String, timeout_secs: u32) -> Result<PeerInfo, QsError> {
         let peer = self.rt.block_on(self.node.pair(&qr, Duration::from_secs(timeout_secs as u64)))?;
         Ok(peer_info(&peer))
+    }
+
+    /// Whether the PC is connected and answering. Blocks for up to 2 s.
+    pub fn ping(&self, fingerprint: String) -> bool {
+        self.rt.block_on(self.node.ping(&fingerprint))
+    }
+
+    /// Blocks until the PC connects (after ringing it over mDNS) or the timeout passes.
+    pub fn wait_connected(&self, fingerprint: String, timeout_ms: u32) -> bool {
+        self.rt.block_on(self.node.wait_connected(&fingerprint, Duration::from_millis(timeout_ms as u64)))
+    }
+
+    /// Sends one file to a connected PC and blocks until it is saved there. Takes ownership of
+    /// `fd`, which must be detached from its ParcelFileDescriptor.
+    pub fn send_file(&self, fingerprint: String, file: OutgoingFileInfo, fd: i32) -> Result<(), QsError> {
+        // SAFETY: Kotlin hands over a detached fd that nothing else will close.
+        let source = unsafe { file_from_fd(fd) }?;
+        let OutgoingFileInfo { id, name, size, mime, modified_ms } = file;
+        let header = FileHeader { name, size, mime, modified_ms };
+        let progress = |sent| self.listener.on_send_progress(id, sent);
+        Ok(self.rt.block_on(self.node.send_file(&fingerprint, source, header, progress))?)
     }
 }
 

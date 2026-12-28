@@ -54,7 +54,7 @@ pub fn zip_folder(dir: &Path, mut progress: impl FnMut(u64)) -> Result<FolderZip
     let name = zip_name(dir);
     let root = name.trim_end_matches(" (folder).zip").to_string();
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-    let tmp_dir = std::env::temp_dir().join("QuickSend").join(format!("{}-{nanos}", std::process::id()));
+    let tmp_dir = temp_root().join(format!("{}-{nanos}", std::process::id()));
     fs::create_dir_all(&tmp_dir).with_context(|| format!("creating {}", tmp_dir.display()))?;
     let out = FolderZip { path: tmp_dir.join(&name), tmp_dir };
 
@@ -99,6 +99,17 @@ pub fn zip_folder(dir: &Path, mut progress: impl FnMut(u64)) -> Result<FolderZip
     })?;
     zip.finish()?.flush()?;
     Ok(out)
+}
+
+#[cfg(windows)]
+fn temp_root() -> PathBuf {
+    std::env::temp_dir().join("QuickSend")
+}
+
+/// `/tmp` is usually in RAM and shared between users, so big zips go to `~/.cache` instead.
+#[cfg(not(windows))]
+fn temp_root() -> PathBuf {
+    crate::xdg_dir("XDG_CACHE_HOME", ".cache").join("quicksend")
 }
 
 /// Depth-first walk calling `f` for every directory and regular file below `dir`, in name order.

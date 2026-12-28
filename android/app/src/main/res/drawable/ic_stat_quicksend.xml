@@ -1,6 +1,8 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="2"
-        android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M14,3h4a2,2 0,0 1,2 2v14a2,2 0,0 1,-2 2h-4a2,2 0,0 1,-2 -2V5a2,2 0,0 1,2 -2zM3,12h8M8,8l4,4 -4,4" />
+    <!-- The mark of desktop/app-icon.svg. -->
+    <group android:scaleX="0.141" android:scaleY="0.141" android:translateX="-6.05" android:translateY="-6.05">
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="28" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M70,104H186L146,64" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="28" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M186,152H70L110,192" />
+    </group>
 </vector>

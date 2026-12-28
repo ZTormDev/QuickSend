@@ -1,4 +1,4 @@
-//! Phone side: a QUIC server that accepts files only from paired PCs.
+//! Receiving files (both sides), and the phone side: a QUIC server that only accepts paired PCs.
 
 use crate::identity::Identity;
 use crate::pairing::PairingTicket;
@@ -6,18 +6,19 @@ use crate::peers::{Peer, PeerStore};
 use crate::proto::{
     pair_mac, read_msg, sanitize_file_name, write_msg, FileHeader, Request, Response, ERR_REJECTED,
 };
+use crate::sender::{hello, send_open_file};
 use crate::tls::{peer_fingerprint, Allowed};
 use crate::transport::server_endpoint;
 use anyhow::{anyhow, bail, Context, Result};
 use bytes::{Bytes, BytesMut};
-use quinn::{Endpoint, RecvStream, SendStream};
-use std::collections::HashSet;
+use quinn::{Connection, Endpoint, RecvStream, SendStream};
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 
 const WRITE_BUFFER: usize = 1024 * 1024;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
@@ -38,9 +39,28 @@ pub trait ReceiveHandler: Send + Sync + 'static {
     /// Opens the destination for a new file. Returning an error rejects it.
     fn open(&self, file: &IncomingFile) -> Result<std::fs::File>;
     fn progress(&self, _file: &IncomingFile, _received: u64) {}
+    /// Makes a complete, verified file visible. An error here fails the transfer.
+    fn publish(&self, _file: &IncomingFile) -> Result<()> {
+        Ok(())
+    }
     /// Called once per file. On error the handler should delete the partial output.
     fn finished(&self, file: &IncomingFile, result: Result<(), String>);
     fn paired(&self, _pc: &Peer) {}
+    /// Phone side: a PC that can receive files connected or went away.
+    fn connection_changed(&self, _fp: &str, _connected: bool) {}
+}
+
+/// Receives files on streams opened by the other device. Used by both sides.
+#[derive(Clone)]
+pub struct FileReceiver {
+    handler: Arc<dyn ReceiveHandler>,
+    next_id: Arc<AtomicU64>,
+}
+
+impl FileReceiver {
+    pub fn new(handler: Arc<dyn ReceiveHandler>) -> Self {
+        Self { handler, next_id: Arc::new(AtomicU64::new(1)) }
+    }
 }
 
 struct Pending {
@@ -56,9 +76,32 @@ struct Inner {
     peers: Mutex<PeerStore>,
     allowed: Allowed,
     pending: Mutex<Option<Pending>>,
-    handler: Arc<dyn ReceiveHandler>,
-    next_id: AtomicU64,
+    files: FileReceiver,
     endpoint: Mutex<Option<Endpoint>>,
+    /// Open connections to PCs that said they can receive files, by fingerprint.
+    conns: watch::Sender<HashMap<String, Connection>>,
+}
+
+impl Inner {
+    fn connected(&self, fp: &str, conn: &Connection) {
+        self.conns.send_modify(|m| {
+            m.insert(fp.to_string(), conn.clone());
+        });
+        self.files.handler.connection_changed(fp, true);
+    }
+
+    fn disconnected(&self, fp: &str, conn: &Connection) {
+        let removed = self.conns.send_if_modified(|m| {
+            let current = m.get(fp).is_some_and(|c| c.stable_id() == conn.stable_id());
+            if current {
+                m.remove(fp);
+            }
+            current
+        });
+        if removed {
+            self.files.handler.connection_changed(fp, false);
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -78,9 +121,9 @@ impl ReceiverNode {
                 peers: Mutex::new(peers),
                 allowed: Arc::new(RwLock::new(allowed)),
                 pending: Mutex::new(None),
-                handler,
-                next_id: AtomicU64::new(1),
+                files: FileReceiver::new(handler),
                 endpoint: Mutex::new(None),
+                conns: watch::Sender::new(HashMap::new()),
             }),
         })
     }
@@ -100,7 +143,48 @@ impl ReceiverNode {
     pub fn unpair(&self, fp: &str) -> Result<()> {
         self.inner.peers.lock().unwrap().remove(fp)?;
         self.inner.allowed.write().unwrap().remove(fp);
+        if let Some(conn) = self.live(fp) {
+            conn.close(0u32.into(), b"unpaired");
+        }
         Ok(())
+    }
+
+    fn live(&self, fp: &str) -> Option<Connection> {
+        self.inner.conns.borrow().get(fp).filter(|c| c.close_reason().is_none()).cloned()
+    }
+
+    /// Checks that the PC is really there; a connection that does not answer is dropped.
+    pub async fn ping(&self, fp: &str) -> bool {
+        let Some(conn) = self.live(fp) else { return false };
+        let name = self.inner.device_name.read().unwrap().clone();
+        match tokio::time::timeout(Duration::from_secs(2), hello(&conn, &name)).await {
+            Ok(Ok(())) => true,
+            _ => {
+                conn.close(0u32.into(), b"unresponsive");
+                self.inner.disconnected(fp, &conn);
+                false
+            }
+        }
+    }
+
+    /// Waits for the PC to connect (after ringing it over mDNS).
+    pub async fn wait_connected(&self, fp: &str, timeout: Duration) -> bool {
+        let mut conns = self.inner.conns.subscribe();
+        let connected = conns.wait_for(|m| m.get(fp).is_some_and(|c| c.close_reason().is_none()));
+        let result = tokio::time::timeout(timeout, connected).await;
+        matches!(result, Ok(Ok(_)))
+    }
+
+    /// Sends a file to a connected PC.
+    pub async fn send_file(
+        &self,
+        fp: &str,
+        file: std::fs::File,
+        header: FileHeader,
+        progress: impl FnMut(u64) + Send,
+    ) -> Result<()> {
+        let conn = self.live(fp).ok_or_else(|| anyhow!("the PC is not connected"))?;
+        send_open_file(&conn, file, header, progress).await
     }
 
     /// Starts listening. Must be called inside a tokio runtime. If `port` is taken,
@@ -165,6 +249,12 @@ async fn accept_loop(inner: Arc<Inner>, endpoint: Endpoint) {
 async fn handle_connection(inner: Arc<Inner>, incoming: quinn::Incoming) -> Result<()> {
     let conn = incoming.await?;
     let fp = peer_fingerprint(&conn).ok_or_else(|| anyhow!("client sent no certificate"))?;
+    let result = serve_connection(&inner, &fp, &conn).await;
+    inner.disconnected(&fp, &conn);
+    result
+}
+
+async fn serve_connection(inner: &Arc<Inner>, fp: &str, conn: &Connection) -> Result<()> {
     loop {
         let (send, recv) = match conn.accept_bi().await {
             Ok(streams) => streams,
@@ -174,18 +264,38 @@ async fn handle_connection(inner: Arc<Inner>, incoming: quinn::Incoming) -> Resu
             Err(e) => return Err(e.into()),
         };
         let inner = inner.clone();
-        let fp = fp.clone();
+        let fp = fp.to_string();
+        let conn = conn.clone();
         tokio::spawn(async move {
-            if let Err(e) = handle_stream(inner, fp, send, recv).await {
+            if let Err(e) = handle_stream(inner, fp, conn, send, recv).await {
                 log::debug!("stream failed: {e:#}");
             }
         });
     }
 }
 
-async fn handle_stream(inner: Arc<Inner>, fp: String, mut send: SendStream, mut recv: RecvStream) -> Result<()> {
+async fn handle_stream(
+    inner: Arc<Inner>,
+    fp: String,
+    conn: Connection,
+    mut send: SendStream,
+    mut recv: RecvStream,
+) -> Result<()> {
     match read_msg::<Request>(&mut recv).await? {
         Request::Pair { name } => handle_pair(&inner, fp, name, send).await,
+        Request::Hello { .. } => {
+            let known = inner.peers.lock().unwrap().get(&fp).is_some();
+            let reply = if known { Response::Done } else { Response::Rejected { reason: "not paired".into() } };
+            if known {
+                inner.connected(&fp, &conn);
+                if conn.close_reason().is_some() {
+                    inner.disconnected(&fp, &conn);
+                }
+            }
+            write_msg(&mut send, &reply).await?;
+            send.finish()?;
+            Ok(())
+        }
         Request::File(header) => {
             let from = inner.peers.lock().unwrap().get(&fp).cloned();
             let Some(from) = from else {
@@ -194,7 +304,7 @@ async fn handle_stream(inner: Arc<Inner>, fp: String, mut send: SendStream, mut 
                 send.finish()?;
                 return Ok(());
             };
-            receive_file(&inner, from, header, send, recv).await
+            receive_file(&inner.files, from, header, send, recv).await
         }
     }
 }
@@ -222,15 +332,15 @@ async fn handle_pair(inner: &Arc<Inner>, fp: String, pc_name: String, mut send: 
     let device_name = inner.device_name.read().unwrap().clone();
     write_msg(&mut send, &Response::PairProof { name: device_name, mac }).await?;
     send.finish()?;
-    inner.handler.paired(&peer);
+    inner.files.handler.paired(&peer);
     if let Some(done) = done {
         let _ = done.send(peer);
     }
     Ok(())
 }
 
-async fn receive_file(
-    inner: &Arc<Inner>,
+pub(crate) async fn receive_file(
+    files: &FileReceiver,
     from: Peer,
     header: FileHeader,
     mut send: SendStream,
@@ -238,7 +348,7 @@ async fn receive_file(
 ) -> Result<()> {
     let name = sanitize_file_name(&header.name);
     let file = IncomingFile {
-        id: inner.next_id.fetch_add(1, Ordering::Relaxed),
+        id: files.next_id.fetch_add(1, Ordering::Relaxed),
         from_fp: from.fp,
         from_name: from.name,
         mime: header
@@ -249,24 +359,24 @@ async fn receive_file(
         modified_ms: header.modified_ms,
     };
 
-    let out = match inner.handler.open(&file) {
+    let out = match files.handler.open(&file) {
         Ok(out) => out,
         Err(e) => {
             let _ = recv.stop(ERR_REJECTED.into());
             let reason = format!("{e:#}");
             write_msg(&mut send, &Response::Rejected { reason: reason.clone() }).await?;
             send.finish()?;
-            inner.handler.finished(&file, Err(reason));
+            files.handler.finished(&file, Err(reason));
             return Ok(());
         }
     };
 
-    let result = stream_to_file(inner, &file, &mut recv, out).await;
+    let result = stream_to_file(files, &file, &mut recv, out).await.and_then(|()| files.handler.publish(&file));
     let response = match &result {
         Ok(()) => Response::Done,
         Err(e) => Response::Rejected { reason: format!("{e:#}") },
     };
-    inner.handler.finished(&file, result.map_err(|e| format!("{e:#}")));
+    files.handler.finished(&file, result.map_err(|e| format!("{e:#}")));
     let _ = write_msg(&mut send, &response).await;
     let _ = send.finish();
     Ok(())
@@ -274,7 +384,7 @@ async fn receive_file(
 
 /// Network reads stay on the async side; disk writes and hashing run on a blocking thread.
 async fn stream_to_file(
-    inner: &Arc<Inner>,
+    files: &FileReceiver,
     file: &IncomingFile,
     recv: &mut RecvStream,
     out: std::fs::File,
@@ -311,14 +421,14 @@ async fn stream_to_file(
                 buf.reserve(WRITE_BUFFER);
             }
             if last.elapsed() >= PROGRESS_INTERVAL {
-                inner.handler.progress(file, received);
+                files.handler.progress(file, received);
                 last = Instant::now();
             }
         }
         if !buf.is_empty() {
             tx.send(buf.freeze()).await.map_err(|_| anyhow!("disk writer stopped"))?;
         }
-        inner.handler.progress(file, received);
+        files.handler.progress(file, received);
         Ok(())
     }
     .await;

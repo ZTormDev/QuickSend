@@ -666,12 +666,20 @@ internal interface UniffiCallbackInterfaceReceiveListenerMethod2 : com.sun.jna.C
 internal interface UniffiCallbackInterfaceReceiveListenerMethod3 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`pc`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
-@Structure.FieldOrder("openFile", "onProgress", "onFinished", "onPaired", "uniffiFree")
+internal interface UniffiCallbackInterfaceReceiveListenerMethod4 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`id`: Long,`sent`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceReceiveListenerMethod5 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`fingerprint`: RustBuffer.ByValue,`connected`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+@Structure.FieldOrder("openFile", "onProgress", "onFinished", "onPaired", "onSendProgress", "onConnectionChanged", "uniffiFree")
 internal open class UniffiVTableCallbackInterfaceReceiveListener(
     @JvmField internal var `openFile`: UniffiCallbackInterfaceReceiveListenerMethod0? = null,
     @JvmField internal var `onProgress`: UniffiCallbackInterfaceReceiveListenerMethod1? = null,
     @JvmField internal var `onFinished`: UniffiCallbackInterfaceReceiveListenerMethod2? = null,
     @JvmField internal var `onPaired`: UniffiCallbackInterfaceReceiveListenerMethod3? = null,
+    @JvmField internal var `onSendProgress`: UniffiCallbackInterfaceReceiveListenerMethod4? = null,
+    @JvmField internal var `onConnectionChanged`: UniffiCallbackInterfaceReceiveListenerMethod5? = null,
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
 ) : Structure() {
     class UniffiByValue(
@@ -679,18 +687,30 @@ internal open class UniffiVTableCallbackInterfaceReceiveListener(
         `onProgress`: UniffiCallbackInterfaceReceiveListenerMethod1? = null,
         `onFinished`: UniffiCallbackInterfaceReceiveListenerMethod2? = null,
         `onPaired`: UniffiCallbackInterfaceReceiveListenerMethod3? = null,
+        `onSendProgress`: UniffiCallbackInterfaceReceiveListenerMethod4? = null,
+        `onConnectionChanged`: UniffiCallbackInterfaceReceiveListenerMethod5? = null,
         `uniffiFree`: UniffiCallbackInterfaceFree? = null,
-    ): UniffiVTableCallbackInterfaceReceiveListener(`openFile`,`onProgress`,`onFinished`,`onPaired`,`uniffiFree`,), Structure.ByValue
+    ): UniffiVTableCallbackInterfaceReceiveListener(`openFile`,`onProgress`,`onFinished`,`onPaired`,`onSendProgress`,`onConnectionChanged`,`uniffiFree`,), Structure.ByValue
 
    internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceReceiveListener) {
         `openFile` = other.`openFile`
         `onProgress` = other.`onProgress`
         `onFinished` = other.`onFinished`
         `onPaired` = other.`onPaired`
+        `onSendProgress` = other.`onSendProgress`
+        `onConnectionChanged` = other.`onConnectionChanged`
         `uniffiFree` = other.`uniffiFree`
     }
 
 }
+
+
+
+
+
+
+
+
 
 
 
@@ -801,6 +821,10 @@ fun uniffi_quicksend_ffi_checksum_method_quicksendnode_pair(
 ): Short
 fun uniffi_quicksend_ffi_checksum_method_quicksendnode_paired_pcs(
 ): Short
+fun uniffi_quicksend_ffi_checksum_method_quicksendnode_ping(
+): Short
+fun uniffi_quicksend_ffi_checksum_method_quicksendnode_send_file(
+): Short
 fun uniffi_quicksend_ffi_checksum_method_quicksendnode_set_device_name(
 ): Short
 fun uniffi_quicksend_ffi_checksum_method_quicksendnode_start(
@@ -808,6 +832,8 @@ fun uniffi_quicksend_ffi_checksum_method_quicksendnode_start(
 fun uniffi_quicksend_ffi_checksum_method_quicksendnode_stop(
 ): Short
 fun uniffi_quicksend_ffi_checksum_method_quicksendnode_unpair(
+): Short
+fun uniffi_quicksend_ffi_checksum_method_quicksendnode_wait_connected(
 ): Short
 fun uniffi_quicksend_ffi_checksum_constructor_quicksendnode_new(
 ): Short
@@ -818,6 +844,10 @@ fun uniffi_quicksend_ffi_checksum_method_receivelistener_on_progress(
 fun uniffi_quicksend_ffi_checksum_method_receivelistener_on_finished(
 ): Short
 fun uniffi_quicksend_ffi_checksum_method_receivelistener_on_paired(
+): Short
+fun uniffi_quicksend_ffi_checksum_method_receivelistener_on_send_progress(
+): Short
+fun uniffi_quicksend_ffi_checksum_method_receivelistener_on_connection_changed(
 ): Short
 fun ffi_quicksend_ffi_uniffi_contract_version(
 ): Int
@@ -883,6 +913,10 @@ fun uniffi_quicksend_ffi_fn_method_quicksendnode_pair(`ptr`: Pointer,`qr`: RustB
 ): RustBuffer.ByValue
 fun uniffi_quicksend_ffi_fn_method_quicksendnode_paired_pcs(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_quicksend_ffi_fn_method_quicksendnode_ping(`ptr`: Pointer,`fingerprint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
+fun uniffi_quicksend_ffi_fn_method_quicksendnode_send_file(`ptr`: Pointer,`fingerprint`: RustBuffer.ByValue,`file`: RustBuffer.ByValue,`fd`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 fun uniffi_quicksend_ffi_fn_method_quicksendnode_set_device_name(`ptr`: Pointer,`name`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 fun uniffi_quicksend_ffi_fn_method_quicksendnode_start(`ptr`: Pointer,`port`: Short,uniffi_out_err: UniffiRustCallStatus, 
@@ -891,6 +925,8 @@ fun uniffi_quicksend_ffi_fn_method_quicksendnode_stop(`ptr`: Pointer,uniffi_out_
 ): Unit
 fun uniffi_quicksend_ffi_fn_method_quicksendnode_unpair(`ptr`: Pointer,`fingerprint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+fun uniffi_quicksend_ffi_fn_method_quicksendnode_wait_connected(`ptr`: Pointer,`fingerprint`: RustBuffer.ByValue,`timeoutMs`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
 fun uniffi_quicksend_ffi_fn_init_callback_vtable_receivelistener(`vtable`: UniffiVTableCallbackInterfaceReceiveListener,
 ): Unit
 fun uniffi_quicksend_ffi_fn_func_parse_pairing_code(`qr`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1036,6 +1072,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_quicksend_ffi_checksum_method_quicksendnode_paired_pcs() != 49725.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_quicksend_ffi_checksum_method_quicksendnode_ping() != 18812.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_quicksend_ffi_checksum_method_quicksendnode_send_file() != 65179.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_quicksend_ffi_checksum_method_quicksendnode_set_device_name() != 62052.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1046,6 +1088,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_quicksend_ffi_checksum_method_quicksendnode_unpair() != 10359.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_quicksend_ffi_checksum_method_quicksendnode_wait_connected() != 23453.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_quicksend_ffi_checksum_constructor_quicksendnode_new() != 5710.toShort()) {
@@ -1061,6 +1106,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_quicksend_ffi_checksum_method_receivelistener_on_paired() != 20305.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_quicksend_ffi_checksum_method_receivelistener_on_send_progress() != 6560.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_quicksend_ffi_checksum_method_receivelistener_on_connection_changed() != 31598.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -1544,6 +1595,17 @@ public interface QuickSendNodeInterface {
     
     fun `pairedPcs`(): List<PeerInfo>
     
+    /**
+     * Whether the PC is connected and answering. Blocks for up to 2 s.
+     */
+    fun `ping`(`fingerprint`: kotlin.String): kotlin.Boolean
+    
+    /**
+     * Sends one file to a connected PC and blocks until it is saved there. Takes ownership of
+     * `fd`, which must be detached from its ParcelFileDescriptor.
+     */
+    fun `sendFile`(`fingerprint`: kotlin.String, `file`: OutgoingFileInfo, `fd`: kotlin.Int)
+    
     fun `setDeviceName`(`name`: kotlin.String)
     
     /**
@@ -1554,6 +1616,11 @@ public interface QuickSendNodeInterface {
     fun `stop`()
     
     fun `unpair`(`fingerprint`: kotlin.String)
+    
+    /**
+     * Blocks until the PC connects (after ringing it over mDNS) or the timeout passes.
+     */
+    fun `waitConnected`(`fingerprint`: kotlin.String, `timeoutMs`: kotlin.UInt): kotlin.Boolean
     
     companion object
 }
@@ -1699,6 +1766,37 @@ open class QuickSendNode: Disposable, AutoCloseable, QuickSendNodeInterface
     }
     
 
+    
+    /**
+     * Whether the PC is connected and answering. Blocks for up to 2 s.
+     */override fun `ping`(`fingerprint`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_quicksend_ffi_fn_method_quicksendnode_ping(
+        it, FfiConverterString.lower(`fingerprint`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Sends one file to a connected PC and blocks until it is saved there. Takes ownership of
+     * `fd`, which must be detached from its ParcelFileDescriptor.
+     */
+    @Throws(QsException::class)override fun `sendFile`(`fingerprint`: kotlin.String, `file`: OutgoingFileInfo, `fd`: kotlin.Int)
+        = 
+    callWithPointer {
+    uniffiRustCallWithError(QsException) { _status ->
+    UniffiLib.INSTANCE.uniffi_quicksend_ffi_fn_method_quicksendnode_send_file(
+        it, FfiConverterString.lower(`fingerprint`),FfiConverterTypeOutgoingFileInfo.lower(`file`),FfiConverterInt.lower(`fd`),_status)
+}
+    }
+    
+    
+
     override fun `setDeviceName`(`name`: kotlin.String)
         = 
     callWithPointer {
@@ -1747,6 +1845,21 @@ open class QuickSendNode: Disposable, AutoCloseable, QuickSendNodeInterface
 }
     }
     
+    
+
+    
+    /**
+     * Blocks until the PC connects (after ringing it over mDNS) or the timeout passes.
+     */override fun `waitConnected`(`fingerprint`: kotlin.String, `timeoutMs`: kotlin.UInt): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_quicksend_ffi_fn_method_quicksendnode_wait_connected(
+        it, FfiConverterString.lower(`fingerprint`),FfiConverterUInt.lower(`timeoutMs`),_status)
+}
+    }
+    )
+    }
     
 
     
@@ -1826,6 +1939,56 @@ public object FfiConverterTypeIncomingFileInfo: FfiConverterRustBuffer<IncomingF
     override fun write(value: IncomingFileInfo, buf: ByteBuffer) {
             FfiConverterULong.write(value.`id`, buf)
             FfiConverterString.write(value.`fromName`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterULong.write(value.`size`, buf)
+            FfiConverterOptionalString.write(value.`mime`, buf)
+            FfiConverterOptionalLong.write(value.`modifiedMs`, buf)
+    }
+}
+
+
+
+/**
+ * A file to send, opened by Kotlin.
+ */
+data class OutgoingFileInfo (
+    /**
+     * Chosen by Kotlin; comes back in `on_send_progress`.
+     */
+    var `id`: kotlin.ULong, 
+    var `name`: kotlin.String, 
+    var `size`: kotlin.ULong, 
+    var `mime`: kotlin.String?, 
+    var `modifiedMs`: kotlin.Long?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOutgoingFileInfo: FfiConverterRustBuffer<OutgoingFileInfo> {
+    override fun read(buf: ByteBuffer): OutgoingFileInfo {
+        return OutgoingFileInfo(
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: OutgoingFileInfo) = (
+            FfiConverterULong.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterULong.allocationSize(value.`size`) +
+            FfiConverterOptionalString.allocationSize(value.`mime`) +
+            FfiConverterOptionalLong.allocationSize(value.`modifiedMs`)
+    )
+
+    override fun write(value: OutgoingFileInfo, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`id`, buf)
             FfiConverterString.write(value.`name`, buf)
             FfiConverterULong.write(value.`size`, buf)
             FfiConverterOptionalString.write(value.`mime`, buf)
@@ -1988,6 +2151,13 @@ public interface ReceiveListener {
     
     fun `onPaired`(`pc`: PeerInfo)
     
+    fun `onSendProgress`(`id`: kotlin.ULong, `sent`: kotlin.ULong)
+    
+    /**
+     * A PC able to receive files connected or went away.
+     */
+    fun `onConnectionChanged`(`fingerprint`: kotlin.String, `connected`: kotlin.Boolean)
+    
     companion object
 }
 
@@ -2047,6 +2217,32 @@ internal object uniffiCallbackInterfaceReceiveListener {
             uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
         }
     }
+    internal object `onSendProgress`: UniffiCallbackInterfaceReceiveListenerMethod4 {
+        override fun callback(`uniffiHandle`: Long,`id`: Long,`sent`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeReceiveListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onSendProgress`(
+                    FfiConverterULong.lift(`id`),
+                    FfiConverterULong.lift(`sent`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `onConnectionChanged`: UniffiCallbackInterfaceReceiveListenerMethod5 {
+        override fun callback(`uniffiHandle`: Long,`fingerprint`: RustBuffer.ByValue,`connected`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeReceiveListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onConnectionChanged`(
+                    FfiConverterString.lift(`fingerprint`),
+                    FfiConverterBoolean.lift(`connected`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
 
     internal object uniffiFree: UniffiCallbackInterfaceFree {
         override fun callback(handle: Long) {
@@ -2059,6 +2255,8 @@ internal object uniffiCallbackInterfaceReceiveListener {
         `onProgress`,
         `onFinished`,
         `onPaired`,
+        `onSendProgress`,
+        `onConnectionChanged`,
         uniffiFree,
     )
 

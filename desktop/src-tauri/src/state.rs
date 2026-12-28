@@ -1,20 +1,26 @@
-//! App state: identity, paired phone, warm sender and transfer history.
+//! App state: identity, paired phone, warm connection and transfer history.
 
+use crate::incoming::PcReceiver;
 use anyhow::{anyhow, Result};
 use quicksend_core::identity::short_fingerprint;
 use quicksend_core::pairing::{complete_on_pc, PairingTicket};
+use quicksend_core::receiver::FileReceiver;
 use quicksend_core::sender::{send_file, Sender};
 use quicksend_core::{now_ms, Identity, Peer, PeerStore};
 use serde::Serialize;
 use std::collections::VecDeque;
+use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::async_runtime::JoinHandle;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_notification::NotificationExt;
 use tokio::sync::Semaphore;
 
+/// Launched by the context menu; lives next to this executable.
+const HELPER: &str = if cfg!(windows) { "quicksend-shell.exe" } else { "quicksend-shell" };
 const MAX_HISTORY: usize = 50;
 /// Files sent at the same time (each on its own QUIC stream).
 const PARALLEL_FILES: usize = 4;
@@ -27,14 +33,23 @@ pub enum TransferStatus {
     /// Zipping a folder before sending it.
     Preparing,
     Sending,
+    Receiving,
     Done,
     Failed,
+}
+
+impl TransferStatus {
+    fn finished(self) -> bool {
+        matches!(self, Self::Done | Self::Failed)
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Transfer {
     pub id: u64,
+    /// Sent by the phone (as opposed to sent to it).
+    pub incoming: bool,
     pub name: String,
     pub path: String,
     pub size: u64,
@@ -75,6 +90,7 @@ pub struct UiState {
     pub transfers: Vec<Transfer>,
     pub context_menu: bool,
     pub helper_found: bool,
+    pub inbox_dir: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -96,6 +112,26 @@ pub struct AppState {
     pairing: Mutex<Option<JoinHandle<()>>>,
     phone_status: Mutex<PhoneStatus>,
     limiter: Arc<Semaphore>,
+    /// Where files from the phone are saved: `Documents/QuickSend`.
+    pub inbox_dir: PathBuf,
+    /// `stable_id` of the connection behind the "online" status.
+    current_conn: AtomicUsize,
+    /// Received files not announced yet; a batch gets a single notification.
+    unannounced: Mutex<Vec<String>>,
+}
+
+#[cfg(windows)]
+fn device_name() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows PC".into())
+}
+
+#[cfg(not(windows))]
+fn device_name() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .map(|s| s.trim().to_string())
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Linux PC".into())
 }
 
 impl AppState {
@@ -103,8 +139,13 @@ impl AppState {
         let dir = quicksend_core::default_data_dir();
         let identity = Identity::load_or_create(&dir)?;
         let peers = PeerStore::load(&dir)?;
-        let sender = tauri::async_runtime::block_on(async { Sender::new(identity.clone()) })?;
-        let device_name = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows PC".into());
+        let device_name = device_name();
+        let documents = app.path().document_dir().or_else(|_| app.path().home_dir())?;
+        let inbox_dir = documents.join("QuickSend");
+        let files = FileReceiver::new(Arc::new(PcReceiver::new(app.clone(), inbox_dir.clone())));
+        let sender = tauri::async_runtime::block_on(async {
+            Sender::with_receiver(identity.clone(), device_name.clone(), files)
+        })?;
         Ok(Arc::new(Self {
             app,
             device_name,
@@ -116,6 +157,9 @@ impl AppState {
             pairing: Mutex::new(None),
             phone_status: Mutex::new(PhoneStatus::Unknown),
             limiter: Arc::new(Semaphore::new(PARALLEL_FILES)),
+            inbox_dir,
+            current_conn: AtomicUsize::new(0),
+            unannounced: Mutex::new(Vec::new()),
         }))
     }
 
@@ -125,7 +169,7 @@ impl AppState {
 
     pub fn helper_exe() -> PathBuf {
         let exe = std::env::current_exe().unwrap_or_default();
-        exe.parent().map(|d| d.join("quicksend-shell.exe")).unwrap_or_default()
+        exe.parent().map(|d| d.join(HELPER)).unwrap_or_default()
     }
 
     pub fn ui_state(&self) -> UiState {
@@ -143,6 +187,7 @@ impl AppState {
             transfers: self.transfers.lock().unwrap().iter().cloned().collect(),
             context_menu: quicksend_shell::context_menu::is_installed_for(&helper),
             helper_found: helper.exists(),
+            inbox_dir: self.inbox_dir.display().to_string(),
         }
     }
 
@@ -163,11 +208,31 @@ impl AppState {
     }
 
     /// Opens (or reuses) the connection to the phone, recording where it was found.
-    async fn connect(&self) -> Result<quicksend_core::quinn::Connection> {
+    async fn connect(self: &Arc<Self>) -> Result<quicksend_core::quinn::Connection> {
         let phone = self.phone().ok_or_else(|| anyhow!("No phone is paired"))?;
-        match self.sender.connect(&phone).await {
+        let result = self.sender.connect(&phone).await;
+        self.connected(&phone, result)
+    }
+
+    fn connected(
+        self: &Arc<Self>,
+        phone: &Peer,
+        result: Result<(quicksend_core::quinn::Connection, SocketAddr)>,
+    ) -> Result<quicksend_core::quinn::Connection> {
+        match result {
             Ok((conn, addr)) => {
                 let _ = self.peers.lock().unwrap().set_addr(&phone.fp, addr);
+                let id = conn.stable_id();
+                if self.current_conn.swap(id, Ordering::SeqCst) != id {
+                    let (state, conn) = (self.clone(), conn.clone());
+                    tauri::async_runtime::spawn(async move {
+                        // Idle connections close by themselves; that does not mean "offline".
+                        conn.closed().await;
+                        if state.current_conn.compare_exchange(id, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+                            state.set_phone_status(PhoneStatus::Unknown);
+                        }
+                    });
+                }
                 self.set_phone_status(PhoneStatus::Online);
                 Ok(conn)
             }
@@ -179,11 +244,118 @@ impl AppState {
     }
 
     pub async fn check_phone(self: &Arc<Self>) {
-        if self.phone().is_none() {
-            return;
+        let Some(phone) = self.phone() else { return };
+        if *self.phone_status.lock().unwrap() != PhoneStatus::Online {
+            self.set_phone_status(PhoneStatus::Checking);
         }
-        self.set_phone_status(PhoneStatus::Checking);
-        let _ = self.connect().await;
+        let result = self.sender.reconnect(&phone).await;
+        let _ = self.connected(&phone, result);
+    }
+
+    /// Connects whenever the paired phone asks for it, which is how it can send us files
+    /// without this computer listening on the network.
+    pub fn watch_rings(self: Arc<Self>) {
+        tauri::async_runtime::spawn(async move {
+            loop {
+                let state = self.clone();
+                let watching = quicksend_core::discovery::watch_rings(move |ring| {
+                    let Some(mut phone) = state.phone().filter(|p| ring.fp.as_ref() == Some(&p.fp)) else { return };
+                    if let Some(addr) = ring.addrs.first() {
+                        phone.addr = Some(*addr);
+                    }
+                    let state = state.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let result = state.sender.reconnect(&phone).await;
+                        let _ = state.connected(&phone, result);
+                    });
+                });
+                if let Err(e) = watching.await {
+                    log::warn!("listening for the phone failed: {e:#}");
+                }
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------- receiving
+
+    /// Adds a file the phone started sending and returns its transfer id.
+    pub fn incoming_started(&self, name: &str, size: u64) -> u64 {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        self.push_transfer(Transfer {
+            id,
+            incoming: true,
+            name: name.to_string(),
+            path: String::new(),
+            size,
+            sent: 0,
+            status: TransferStatus::Receiving,
+            error: None,
+            started_ms: now_ms(),
+            finished_ms: None,
+            speed: 0.0,
+        });
+        id
+    }
+
+    pub fn incoming_progress(&self, id: u64, received: u64) {
+        self.update(id, |t| {
+            t.sent = received;
+            let ms = now_ms() - t.started_ms;
+            if ms > 50 {
+                t.speed = received as f64 * 1000.0 / ms as f64;
+            }
+        });
+    }
+
+    pub fn incoming_finished(self: &Arc<Self>, id: u64, result: Result<PathBuf, String>) {
+        let mut name = None;
+        self.update(id, |t| {
+            t.finished_ms = Some(now_ms());
+            match result {
+                Ok(path) => {
+                    t.name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    t.path = path.display().to_string();
+                    t.sent = t.size;
+                    t.status = TransferStatus::Done;
+                    name = Some(t.name.clone());
+                }
+                Err(e) => {
+                    t.status = TransferStatus::Failed;
+                    t.error = Some(e);
+                }
+            }
+        });
+        let Some(name) = name else { return };
+        self.unannounced.lock().unwrap().push(name);
+        let state = self.clone();
+        tauri::async_runtime::spawn(async move {
+            // Wait for the rest of the batch; the last file announces them all.
+            tokio::time::sleep(Duration::from_millis(900)).await;
+            if state.transfers.lock().unwrap().iter().any(|t| t.incoming && !t.status.finished()) {
+                return;
+            }
+            let names = std::mem::take(&mut *state.unannounced.lock().unwrap());
+            match names.as_slice() {
+                [] => {}
+                [name] => state.notify(name, "Saved in Documents/QuickSend"),
+                many => state.notify(&format!("{} files received", many.len()), "Saved in Documents/QuickSend"),
+            }
+        });
+    }
+
+    /// Desktop notification, unless the user is already looking at the window.
+    fn notify(&self, title: &str, body: &str) {
+        let focused = self.app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false));
+        if !focused {
+            let _ = self.app.notification().builder().title(title).body(body).icon("quicksend").show();
+        }
+    }
+
+    /// Where the file of a transfer is on this computer.
+    pub fn transfer_path(&self, id: u64) -> Option<PathBuf> {
+        let list = self.transfers.lock().unwrap();
+        list.iter().find(|t| t.id == id && !t.path.is_empty()).map(|t| PathBuf::from(&t.path))
     }
 
     // ---------------------------------------------------------------- sending
@@ -200,6 +372,7 @@ impl AppState {
             };
             let transfer = Transfer {
                 id: self.next_id.fetch_add(1, Ordering::Relaxed),
+                incoming: false,
                 name,
                 path: path.display().to_string(),
                 size,
@@ -241,6 +414,10 @@ impl AppState {
         }
         .await;
 
+        if let Err(e) = &result {
+            // Files sent from the file manager have no window that would show the error.
+            self.notify("Could not send to your phone", &format!("{e:#}"));
+        }
         self.update(id, |t| {
             t.finished_ms = Some(now_ms());
             match &result {
@@ -313,7 +490,7 @@ impl AppState {
         self.transfers
             .lock()
             .unwrap()
-            .retain(|t| matches!(t.status, TransferStatus::Queued | TransferStatus::Sending));
+            .retain(|t| !t.status.finished());
         self.emit_state();
     }
 
@@ -347,9 +524,11 @@ impl AppState {
                     state.sender.disconnect().await;
                     match stored {
                         Ok(()) => {
-                            *state.phone_status.lock().unwrap() = PhoneStatus::Online;
                             let _ = state.app.emit("paired", phone.name.clone());
                             state.emit_state();
+                            // Connect right away so the phone can send too.
+                            let state = state.clone();
+                            tauri::async_runtime::spawn(async move { state.check_phone().await });
                         }
                         Err(e) => {
                             let _ = state.app.emit("pairing-failed", format!("{e:#}"));
@@ -387,7 +566,7 @@ impl AppState {
         let helper = Self::helper_exe();
         if enabled {
             if !helper.exists() {
-                return Err(anyhow!("quicksend-shell.exe was not found next to QuickSend.exe"));
+                return Err(anyhow!("{HELPER} was not found next to QuickSend"));
             }
             let icon = std::env::current_exe()?;
             quicksend_shell::context_menu::install(&helper, &icon)?;

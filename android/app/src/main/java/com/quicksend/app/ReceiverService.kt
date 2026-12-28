@@ -1,5 +1,6 @@
 package com.quicksend.app
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -7,6 +8,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.PowerManager
 import androidx.core.app.ServiceCompat
@@ -32,7 +34,7 @@ class ReceiverService : LifecycleService() {
     override fun onCreate() {
         super.onCreate()
         ServiceCompat.startForeground(
-            this, Notifications.SERVICE_ID, Notifications.service(this, "Ready to receive"),
+            this, Notifications.SERVICE_ID, Notifications.service(this, "Ready"),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
         )
         nsd = NsdAdvertiser(this)
@@ -42,7 +44,7 @@ class ReceiverService : LifecycleService() {
 
         lifecycleScope.launch {
             engine.state
-                .map { s -> s.files.firstOrNull { it.status == TransferStatus.Receiving } }
+                .map { s -> s.transfers.firstOrNull { it.status == TransferStatus.Active } }
                 .distinctUntilChanged()
                 .conflate()
                 .collect { active ->
@@ -56,6 +58,10 @@ class ReceiverService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        if (intent?.action == ACTION_SEND) {
+            val clip = intent.clipData
+            engine.send(List(clip?.itemCount ?: 0) { clip!!.getItemAt(it).uri }.filterNotNull())
+        }
         return START_STICKY
     }
 
@@ -72,15 +78,15 @@ class ReceiverService : LifecycleService() {
         networkCallback = cb
     }
 
-    private fun onActivity(active: ReceivedFile?) {
+    private fun onActivity(active: Transfer?) {
         val nm = getSystemService(android.app.NotificationManager::class.java)
         if (active != null) {
             acquireLocks()
-            val pct = if (active.size > 0) (active.received * 100 / active.size).toInt() else 0
-            nm.notify(Notifications.SERVICE_ID, Notifications.service(this, "Receiving ${active.name}", pct))
+            val pct = if (active.size > 0) (active.moved * 100 / active.size).toInt() else 0
+            nm.notify(Notifications.SERVICE_ID, Notifications.service(this, "${if (active.incoming) "Receiving" else "Sending"} ${active.name}", pct))
         } else {
             releaseLocks()
-            nm.notify(Notifications.SERVICE_ID, Notifications.service(this, "Ready to receive"))
+            nm.notify(Notifications.SERVICE_ID, Notifications.service(this, "Ready"))
         }
     }
 
@@ -113,6 +119,27 @@ class ReceiverService : LifecycleService() {
     }
 
     companion object {
+        private const val ACTION_SEND = "com.quicksend.app.SEND"
+
+        /**
+         * Sends files to the selected PC. Passing them through the service extends the read
+         * permission we were given for as long as the service runs, not just this screen.
+         */
+        fun send(context: Context, uris: List<Uri>) {
+            if (uris.isEmpty()) return
+            val clip = ClipData.newRawUri("files", uris.first())
+            uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+            val intent = Intent(context, ReceiverService::class.java).setAction(ACTION_SEND)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            intent.clipData = clip
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (_: RuntimeException) {
+                // Permission that cannot be passed on, or too many files for one intent.
+                context.engine.send(uris)
+            }
+        }
+
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, ReceiverService::class.java))
         }

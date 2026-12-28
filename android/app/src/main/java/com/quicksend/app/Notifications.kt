@@ -18,19 +18,20 @@ object Notifications {
     const val SERVICE_ID = 1
     private const val GROUP = "com.quicksend.RECEIVED"
     private const val SUMMARY_ID = 2
+    private const val FAILED_ID = 3
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.deleteNotificationChannel("service_hidden") // leftover from a test build
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_SERVICE, "Background receiver", NotificationManager.IMPORTANCE_MIN).apply {
+            NotificationChannel(CHANNEL_SERVICE, "Background connection", NotificationManager.IMPORTANCE_MIN).apply {
                 description = "Keeps QuickSend ready to receive. You can hide this channel."
                 setShowBadge(false)
             }
         )
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_RECEIVED, "Received files", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "A file arrived from your PC"
+            NotificationChannel(CHANNEL_RECEIVED, "Transfers", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Files that arrived, and files that could not be sent"
             }
         )
     }
@@ -45,6 +46,7 @@ object Notifications {
             .setSmallIcon(R.drawable.ic_stat_quicksend)
             .setContentTitle("QuickSend")
             .setContentText(text)
+            .setColor(context.getColor(R.color.brand))
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
@@ -53,7 +55,7 @@ object Notifications {
             .apply { if (progress != null) setProgress(100, progress, false) }
             .build()
 
-    fun received(context: Context, file: ReceivedFile) {
+    fun received(context: Context, file: Transfer) {
         val uri = file.uri ?: return
         val view = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, file.mime ?: "*/*")
@@ -69,7 +71,8 @@ object Notifications {
         val builder = NotificationCompat.Builder(context, CHANNEL_RECEIVED)
             .setSmallIcon(R.drawable.ic_stat_quicksend)
             .setContentTitle(file.name)
-            .setContentText("Received from ${file.fromName} · ${formatBytes(file.size)}")
+            .setContentText("From ${file.pcName} · ${formatBytes(file.size)}")
+            .setColor(context.getColor(R.color.brand))
             .setContentIntent(open)
             .setAutoCancel(true)
             .setGroup(GROUP)
@@ -82,6 +85,7 @@ object Notifications {
             .setSmallIcon(R.drawable.ic_stat_quicksend)
             .setContentTitle("Files received")
             .setGroup(GROUP)
+            .setColor(context.getColor(R.color.brand))
             .setGroupSummary(true)
             .setAutoCancel(true)
             .setSilent(true)
@@ -92,6 +96,25 @@ object Notifications {
         try {
             nm.notify(1000 + file.id.toInt(), builder.build())
             nm.notify(SUMMARY_ID, summary)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    /** One notification for all failures; the app lists each file and can retry it. */
+    fun sendFailed(context: Context, file: Transfer) {
+        val notification = NotificationCompat.Builder(context, CHANNEL_RECEIVED)
+            .setSmallIcon(R.drawable.ic_stat_quicksend)
+            .setColor(context.getColor(R.color.brand))
+            .setContentTitle("Couldn't send ${file.name}")
+            .setContentText(file.error)
+            .setContentIntent(openApp(context))
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        val nm = NotificationManagerCompat.from(context)
+        if (!nm.areNotificationsEnabled()) return
+        try {
+            nm.notify(FAILED_ID, notification)
         } catch (_: SecurityException) {
         }
     }
