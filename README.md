@@ -1,117 +1,77 @@
-# QuickSend
+<p align="center">
+  <img src="desktop/app-icon.svg" width="112" alt="">
+</p>
 
-Archivos entre tu PC (Windows o Linux) y tu teléfono Android, en los dos sentidos. Sin nube y sin cables.
+<h1 align="center">QuickSend</h1>
 
-- **PC → teléfono**: clic derecho en cualquier archivo → **Send to Phone**, o arrástralo a la ventana.
-- **Teléfono → PC**: *Compartir* → **QuickSend** en cualquier app, o los botones *Send photos* / *Send files*.
-  Los archivos se guardan en `Documentos/QuickSend` sin sobrescribir los que ya existan.
+<p align="center">
+  Pasa archivos entre tu PC y tu Android en un par de clics.<br>
+  Sin cables, sin nube y sin cuentas: van directos por tu Wi-Fi.
+</p>
 
-## Cómo funciona
+<p align="center">
+  <a href="https://github.com/ZTormDev/QuickSend/releases/latest/download/QuickSend-Windows-Setup.exe"><b>Windows</b></a> ·
+  <a href="https://github.com/ZTormDev/QuickSend/releases/latest/download/QuickSend-Linux-x86_64.tar.gz"><b>Linux</b></a> ·
+  <a href="https://github.com/ZTormDev/QuickSend/releases/latest/download/QuickSend-Android.apk"><b>Android</b></a>
+</p>
 
-```
-Explorer ──► quicksend-shell.exe ──(named pipe, ~20 ms)──► QuickSend.exe (bandeja)
-                                                             │  QUIC + TLS 1.3, certificados fijados
-                                                             ▼
-                                              Android: servicio en segundo plano (Rust)
-                                              → MediaStore (Galería / Descargas) → notificación
-```
+<p align="center">
+  <img src="docs/img/desktop.png" width="360" alt="QuickSend en el PC">
+  &nbsp;&nbsp;
+  <img src="docs/img/android.png" width="360" alt="QuickSend en Android">
+</p>
 
-- **Núcleo en Rust** (`core/`): QUIC (`quinn`) con BBR, ventanas de flujo grandes, varios archivos en
-  paralelo (un stream por archivo), lectura y escritura de disco en hilos aparte, verificación BLAKE3.
-- **Seguridad**: cada dispositivo tiene un certificado autofirmado. Al emparejar se fija la huella del
-  certificado en los dos lados (TLS mutuo), así que el teléfono solo acepta archivos del PC emparejado.
-  El token del QR nunca viaja por la red: el teléfono demuestra que lo vio con un HMAC.
-- **Descubrimiento**: el teléfono se anuncia por mDNS (`_quicksend._udp`) con su huella. El PC prueba
-  primero la última IP conocida y, si falla, lo busca por mDNS. **El PC nunca abre puertos.**
-- **Del teléfono al PC**: los archivos viajan por la conexión que abrió el PC. Si no hay ninguna, el teléfono
-  "toca el timbre": se anuncia un momento por mDNS como `_quicksend-tx._udp` y el PC, al verlo, se conecta.
-  Cualquiera en la red puede tocar el timbre, pero el PC solo se conecta al certificado emparejado.
-  QuickSend tiene que estar abierto en el PC (activa *Start when you log in*).
-- **Windows** (`desktop/`, `shell/`): app de bandeja Tauri 2 + Svelte 5 + Tailwind.
-  `quicksend-shell.exe` es el ejecutable que lanza el menú contextual: le pasa el archivo a la app de
-  bandeja y, si esta no está abierta, lo envía él mismo. Solo muestra algo si hay un error.
-- **Android** (`android/`, `ffi/`): Kotlin + Jetpack Compose + Material 3. Un servicio en primer plano
-  ejecuta el receptor en Rust (puente con UniFFI). Escribe en MediaStore, así que las fotos y videos
-  aparecen en la galería al instante, y por lo tanto en Instagram, WhatsApp, etc.
+## Cómo se usa
 
-## Estructura
+- **Del PC al teléfono:** clic derecho en un archivo o carpeta → **Send to Phone**, o arrástralo a la ventana.
+  Las fotos y videos aparecen al instante en tu galería.
+- **Del teléfono al PC:** **Compartir → QuickSend** desde cualquier app. Se guardan en `Documentos/QuickSend`.
 
-| Carpeta | Contenido |
-|---|---|
-| `core/` | Protocolo, transporte QUIC, emparejamiento, emisor y receptor (con test e2e) |
-| `shell/` | `quicksend-shell.exe` + registro del menú contextual clásico (HKCU, sin admin) |
-| `win11-menu/` | DLL `IExplorerCommand` + paquete MSIX disperso para el menú moderno de Windows 11 |
-| `desktop/` | App de bandeja Tauri (Rust en `src-tauri/`, UI Svelte en `src/`) |
-| `ffi/` | API para Kotlin (UniFFI) |
-| `android/` | App Android |
-| `tools/fake-phone/` | "Teléfono" de escritorio para probar sin Android |
+No hay que aceptar nada en el otro lado: una vez emparejados, los archivos simplemente llegan.
 
-## Linux (KDE Plasma)
+## Instalación
 
-```bash
-./scripts/install-linux.sh              # compila e instala para tu usuario, sin root (repetir para actualizar)
-./scripts/install-linux.sh --uninstall
-```
+Necesitas la app en los dos dispositivos, conectados a la misma red.
 
-Requisitos: Rust, Node.js y `webkit2gtk-4.1`. Agrega **Enviar al teléfono** al clic derecho de Dolphin
-(service menu de KDE), el icono de bandeja (StatusNotifierItem) y la app al menú de aplicaciones.
-`quicksend-shell` habla con la app por un socket Unix en `$XDG_RUNTIME_DIR`. Los datos están en
-`~/.local/share/quicksend`.
+**1. En el PC**
 
-## Compilar la app Android en Linux
+- **Windows 10/11:** ejecuta [QuickSend-Windows-Setup.exe](https://github.com/ZTormDev/QuickSend/releases/latest/download/QuickSend-Windows-Setup.exe). Como el instalador no
+  tiene una firma comercial, Windows puede mostrar "Windows protegió su PC": pulsa *Más información → Ejecutar de
+  todas formas*. También pedirá permiso para agregar el certificado del menú de clic derecho.
+- **Linux:** descarga [QuickSend-Linux-x86_64.tar.gz](https://github.com/ZTormDev/QuickSend/releases/latest/download/QuickSend-Linux-x86_64.tar.gz) y ejecuta:
 
-```bash
-cargo install cargo-ndk
-./scripts/build-android.sh    # necesita JDK 17 y el SDK con platform 35, build-tools 34 y NDK
-```
+  ```bash
+  tar xzf QuickSend-Linux-x86_64.tar.gz && ./QuickSend/install.sh
+  ```
 
-El APK se firma con la clave de depuración de cada máquina: para instalar uno compilado en otro equipo hay que
-desinstalar antes el anterior (y volver a emparejar).
+  Está pensado para KDE Plasma (el clic derecho funciona en Dolphin) y necesita WebKitGTK 4.1.
 
-El logo está en `desktop/app-icon.svg` (`npx tauri icon app-icon.svg` regenera los iconos de escritorio) y en
-`android/app/src/main/res/drawable/ic_launcher_foreground.xml`.
+**2. En el teléfono** (Android 10 o superior)
+
+Descarga [QuickSend-Android.apk](https://github.com/ZTormDev/QuickSend/releases/latest/download/QuickSend-Android.apk) y ábrelo. Android te pedirá permitir la instalación desde
+el navegador.
+
+**3. Emparéjalos**
+
+Pulsa **Pair your phone** en el PC y escanea el código con la app del teléfono. Solo se hace una vez.
+
+> Para que el teléfono pueda enviar cuando quieras, QuickSend tiene que estar abierto en el PC: activa
+> *Start when you log in* en los ajustes.
+
+## Privacidad y seguridad
+
+- Los archivos van directamente de un dispositivo al otro, cifrados con TLS 1.3. No hay servidores.
+- Cada dispositivo solo acepta archivos del que emparejaste con el código QR.
+- El PC no abre puertos, así que no hay que tocar el firewall.
+- Cada archivo se verifica al llegar, y nunca se sobrescribe uno que ya tengas.
+
+## ¿Va lento?
+
+La velocidad depende de tu Wi-Fi. Conecta los dos dispositivos a la banda de **5 GHz**, o el PC por cable al router.
 
 ## Desarrollo
 
-Requisitos: Rust, Node.js, y para Android, Android Studio con el **NDK**.
+Rust (QUIC), Tauri + Svelte en el PC y Kotlin + Jetpack Compose en Android. La arquitectura y las instrucciones para
+compilar están en [docs/DESARROLLO.md](docs/DESARROLLO.md).
 
-```powershell
-# Tests del núcleo (empareja y envía 200 MB por loopback)
-cargo test -p quicksend-core --release
-
-# App de escritorio con recarga en caliente
-.\scripts\dev-windows.ps1
-
-# Instalador de Windows (NSIS, por usuario) -> target\release\bundle\nsis\QuickSend_<ver>_x64-setup.exe
-.\scripts\build-windows.ps1
-
-# Librería Rust para Android + bindings Kotlin + APK
-.\scripts\build-android.ps1
-```
-
-### Probar sin teléfono
-
-```powershell
-cargo run -p quicksend-fake-phone -- --out C:\temp\recibidos --pair "<link copiado con 'Copy link' en la app>"
-```
-
-## Estado
-
-- [x] Núcleo QUIC, emparejamiento con QR, envío en paralelo verificado
-- [x] App de bandeja de Windows + menú contextual clásico
-- [x] Menú contextual moderno de Windows 11 (`IExplorerCommand` + paquete MSIX disperso)
-- [x] App Android (receptor en segundo plano, MediaStore, notificaciones, escáner QR)
-- [x] Carpetas: se envían como `<nombre> (folder).zip`
-- [x] Instalador `.exe`
-- [x] Linux (KDE Plasma)
-- [x] Envío del teléfono al PC
-- [ ] Wi-Fi Direct para más velocidad sin pasar por el router
-
-### Menú de Windows 11 y certificado
-
-Explorer solo muestra en el menú moderno extensiones de apps con identidad de paquete. Por eso
-`scripts\win11-menu.ps1 build` empaqueta `win11-menu/package/AppxManifest.xml` y lo firma con un
-certificado autofirmado `CN=QuickSend`. Ese certificado se crea en `CurrentUser\My` de la máquina
-que compila, y su clave privada no sale de ahí. El instalador lo agrega a
-`LocalMachine\TrustedPeople`, lo que muestra un aviso UAC la primera vez, y registra el paquete
-apuntando a la carpeta de instalación. El interruptor de la app oculta ambas entradas (clásica y moderna).
+Licencia [MIT](LICENSE).

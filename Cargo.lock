@@ -3137,7 +3137,7 @@ dependencies = [
 
 [[package]]
 name = "quicksend-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -3161,7 +3161,7 @@ dependencies = [
 
 [[package]]
 name = "quicksend-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "ksni",
@@ -3183,7 +3183,7 @@ dependencies = [
 
 [[package]]
 name = "quicksend-fake-phone"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "quicksend-core",
@@ -3192,7 +3192,7 @@ dependencies = [
 
 [[package]]
 name = "quicksend-ffi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "quicksend-core",
@@ -3203,7 +3203,7 @@ dependencies = [
 
 [[package]]
 name = "quicksend-menu"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "windows 0.101.0",
  "windows-core 0.101.0",
@@ -3211,7 +3211,7 @@ dependencies = [
 
 [[package]]
 name = "quicksend-shell"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "quicksend-core",

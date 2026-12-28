@@ -12,9 +12,23 @@ android {
         applicationId = "com.quicksend.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+    }
+
+    // Published APKs are signed with the key in $QUICKSEND_KEYSTORE; without it, with this
+    // machine's debug key, which still installs but cannot update a published version.
+    val keystore = System.getenv("QUICKSEND_KEYSTORE")
+    signingConfigs {
+        if (keystore != null) {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("QUICKSEND_KEYSTORE_PASSWORD")
+                keyAlias = "quicksend"
+                keyPassword = storePassword
+            }
+        }
     }
 
     buildTypes {
@@ -22,8 +36,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Debug signing so `assembleRelease` installs out of the box; replace for store builds.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (keystore != null) "release" else "debug")
         }
     }
     compileOptions {
